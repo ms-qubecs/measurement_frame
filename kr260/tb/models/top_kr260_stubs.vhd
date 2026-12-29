@@ -40,6 +40,7 @@ package top_kr260_stub_pkg is
     vio_wait_const : std_logic_vector(15 downto 0);
     vio_measure_wait_const : std_logic_vector(15 downto 0);
     vio_override_en : std_logic;
+    target_dest_mac : std_logic_vector(47 downto 0);
   end record;
 
   type mon_t is record
@@ -101,8 +102,10 @@ package top_kr260_stub_pkg is
     ila_snoop_tick : std_logic_vector(63 downto 0);
     ila_snoop : std_logic_vector(129 downto 0);
     ila_receiver : std_logic_vector(544 downto 0);
-    -- eval_latency_sender (only in top_kr260_mff_eval_latency)
+    -- eval_latency_sender and ctrl_upl_parser (only in top_kr260_mff_eval_latency)
     eval_reset : std_logic;
+    parser_reset : std_logic;
+    parser_memory_din : std_logic_vector(127 downto 0);
     eval_kick : std_logic;
     eval_repeat_run : std_logic;
     eval_gap_value : std_logic_vector(31 downto 0);
@@ -147,7 +150,8 @@ package top_kr260_stub_pkg is
     sender_ether_en => '0',
     vio_wait_const => (others => '0'),
     vio_measure_wait_const => (others => '0'),
-    vio_override_en => '0'
+    vio_override_en => '0',
+    target_dest_mac => (others => '0')
     );
   signal mon : mon_t;
 
@@ -743,4 +747,65 @@ begin
   ether_out_data <= stim.sender_ether_data;
   ether_out_req  <= stim.sender_ether_req;
   ether_out_en   <= stim.sender_ether_en;
+end architecture stub;
+
+----------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.top_kr260_stub_pkg.all;
+
+entity ctrl_upl_parser is
+    port (
+      clk                : in  std_logic;
+      reset              : in  std_logic;
+      UPLIn_Request      : in  std_logic;
+      UPLIn_Enable       : in  std_logic;
+      UPLIn_Data         : in  std_logic_vector(127 downto 0);
+      UPLIn_Ack          : out std_logic;
+      UPLOut_Request     : out std_logic;
+      UPLOut_Enable      : out std_logic;
+      UPLOut_Data        : out std_logic_vector(127 downto 0);
+      UPLOut_Ack         : in  std_logic;
+      all_reset_kick     : out std_logic;
+      dummy_sender_reset : out std_logic;
+      dummy_sender_kick  : out std_logic;
+      memory_addr        : out std_logic_vector(31 downto 0);
+      memory_dout        : out std_logic_vector(127 downto 0);
+      memory_we          : out std_logic;
+      memory_din         : in  std_logic_vector(127 downto 0);
+      device_id          : out std_logic_vector(15 downto 0);
+      num_qubits         : out std_logic_vector(15 downto 0);
+      round_num          : out std_logic_vector(15 downto 0);
+      qubit_id           : out std_logic_vector(15 downto 0);
+      num_info           : out std_logic_vector(15 downto 0);
+      round_unit         : out std_logic_vector(15 downto 0);
+      target_dest_mac    : out std_logic_vector(47 downto 0)
+      );
+end entity ctrl_upl_parser;
+
+architecture stub of ctrl_upl_parser is
+begin
+  mon.parser_reset   <= reset;
+  mon.sender_in_req  <= UPLIn_Request;
+  mon.sender_in_en   <= UPLIn_Enable;
+  mon.sender_in_data <= UPLIn_Data;
+  UPLIn_Ack          <= stim.sender_in_ack;
+  UPLOut_Request     <= stim.sender_out_req;
+  UPLOut_Enable      <= stim.sender_out_en;
+  UPLOut_Data        <= stim.sender_out_data;
+  mon.sender_out_ack <= UPLOut_Ack;
+  mon.parser_memory_din <= memory_din;
+  all_reset_kick <= '0';
+  dummy_sender_reset <= '0';
+  dummy_sender_kick <= '0';
+  memory_addr <= (others => '0');
+  memory_dout <= (others => '0');
+  memory_we <= '0';
+  device_id <= (others => '0');
+  num_qubits <= (others => '0');
+  round_num <= (others => '0');
+  qubit_id <= (others => '0');
+  num_info <= (others => '0');
+  round_unit <= (others => '0');
+  target_dest_mac <= stim.target_dest_mac;
 end architecture stub;

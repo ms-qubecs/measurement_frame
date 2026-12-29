@@ -54,7 +54,7 @@ $ make clean
 | `tb_mff_sender_etherout` | `mff_sender_etherout.sv` | フレームの内容、tick_counter、ack の遅延、連続送信の順序と間隔 (`wait_const`+1)、リセットによる破棄 |
 | `tb_mff_sender` | `mff_sender.sv` | ストレージの読み書き、ラウンド数、step ID、128 ワードを超える循環読み出し、マスク、ラウンド間隔 (`sender_measure_wait_const`+5)、round_num=0、busy 中の kick、`mff_sender_reset` |
 | `tb_mff_sender_wrapper` | `mff_sender_wrapper.sv` | UDP コマンドによる書き込み・設定・kick から Ethernet フレーム出力までの一連の動作 |
-| `tb_top_kr260_mff_eval_latency` | `top_kr260_mff_eval_latency.vhd` | **結線のみ。** リセットの分配、UDP0/UDP1 のループバック、Ethernet/snoop の接続、VIO による送信の制御、step ID、定数、tick_counter |
+| `tb_top_kr260_mff_eval_latency` | `top_kr260_mff_eval_latency.vhd` | **結線のみ。** リセットの分配、UDP0 と `ctrl_upl_parser` の接続、UDP1 のループバック、Ethernet/snoop の接続、VIO による送信の制御、宛先が未設定の間は送信しないこと、step ID、定数、tick_counter |
 | `tb_top_kr260` | `top_kr260_mff_sender.vhd` | **結線のみ。** リセットの分配、UDP0/UDP1/Ethernet/snoop/XGMII の接続、VIO によるネットワーク設定の切り替え、定数、tick_counter |
 
 ## ファイル構成

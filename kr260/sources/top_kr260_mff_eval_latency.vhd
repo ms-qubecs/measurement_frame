@@ -5,15 +5,16 @@ use ieee.numeric_std.all;
 
 -- Top module to evaluate latency with eval_latency_sender.
 --
+-- The destination MAC address is set by the UDP command E10003 to the port 0x4000, as in
+-- top_kr260. Nothing is sent until it is set (while it is 0). The other commands are
+-- replied to, but they have no effect on the sender.
+--
 -- The sender is controlled by VIO (vio_0):
 --   probe_out0[15:0]: num_of_bytes, payload length in bytes (24 is used if less than 24)
 --   probe_out1[15]  : kick, a frame is sent at the rising edge
 --   probe_out1[14]  : repeat_run, frames are sent repeatedly while 1
 --   probe_out1[13:0]: gap_value, interval of frames in repeat_run (gap_value + 1 cycles)
 entity top_kr260_mff_eval_latency is
-  generic(
-    DESTINATION_ADDR : std_logic_vector(47 downto 0) := X"FFFFFFFFFFFF" -- broadcast
-    );
   port(
     gt_rxp_in : in std_logic;
     gt_rxn_in : in std_logic;
@@ -347,6 +348,35 @@ architecture RTL of top_kr260_mff_eval_latency is
       );
   end component eval_latency_sender;
 
+  component ctrl_upl_parser
+    port (
+      clk                : in  std_logic;
+      reset              : in  std_logic;
+      UPLIn_Request      : in  std_logic;
+      UPLIn_Enable       : in  std_logic;
+      UPLIn_Data         : in  std_logic_vector(127 downto 0);
+      UPLIn_Ack          : out std_logic;
+      UPLOut_Request     : out std_logic;
+      UPLOut_Enable      : out std_logic;
+      UPLOut_Data        : out std_logic_vector(127 downto 0);
+      UPLOut_Ack         : in  std_logic;
+      all_reset_kick     : out std_logic;
+      dummy_sender_reset : out std_logic;
+      dummy_sender_kick  : out std_logic;
+      memory_addr        : out std_logic_vector(31 downto 0);
+      memory_dout        : out std_logic_vector(127 downto 0);
+      memory_we          : out std_logic;
+      memory_din         : in  std_logic_vector(127 downto 0);
+      device_id          : out std_logic_vector(15 downto 0);
+      num_qubits         : out std_logic_vector(15 downto 0);
+      round_num          : out std_logic_vector(15 downto 0);
+      qubit_id           : out std_logic_vector(15 downto 0);
+      num_info           : out std_logic_vector(15 downto 0);
+      round_unit         : out std_logic_vector(15 downto 0);
+      target_dest_mac    : out std_logic_vector(47 downto 0)
+      );
+  end component ctrl_upl_parser;
+
   --component design_1
   --end component design_1;
 
@@ -535,6 +565,9 @@ architecture RTL of top_kr260_mff_eval_latency is
   signal eval_latency_sender_num_of_bytes : std_logic_vector(31 downto 0);
   signal eval_latency_sender_num_qubits   : std_logic_vector(31 downto 0);
   signal eval_latency_sender_step_id      : unsigned(63 downto 0) := (others => '0');
+
+  signal target_dest_mac       : std_logic_vector(47 downto 0);
+  signal target_dest_mac_valid : std_logic;
 
   signal vio_num_of_bytes : std_logic_vector(15 downto 0);
   signal vio_sender_ctrl  : std_logic_vector(15 downto 0);
@@ -821,8 +854,10 @@ begin
     end if;
   end process;
 
-  eval_latency_sender_kick         <= vio_sender_ctrl(15);
-  eval_latency_sender_repeat_run   <= vio_sender_ctrl(14);
+  target_dest_mac_valid <= '0' when target_dest_mac = X"000000000000" else '1';
+
+  eval_latency_sender_kick         <= vio_sender_ctrl(15) and target_dest_mac_valid;
+  eval_latency_sender_repeat_run   <= vio_sender_ctrl(14) and target_dest_mac_valid;
   eval_latency_sender_gap_value    <= std_logic_vector(resize(unsigned(vio_sender_ctrl(13 downto 0)), 32));
   eval_latency_sender_num_of_bytes <= std_logic_vector(resize(unsigned(vio_num_of_bytes), 32));
   -- payload length of MFF = num_info * ceil(num_qubits / 8), and num_info = 1
@@ -850,7 +885,7 @@ begin
     repeat_run => eval_latency_sender_repeat_run,
     gap_value  => eval_latency_sender_gap_value,
 
-    destination_addr => DESTINATION_ADDR,
+    destination_addr => target_dest_mac,
     source_addr      => mff_sender_base_src_mac_address,
     ether_type       => X"3434",
     mff_version      => X"0002",
@@ -870,17 +905,46 @@ begin
 
   mff_sender_base_src_mac_address <= X"FCE498100001"; -- 48'hFC_E4_98_10_00_01
 
-  -- UDP0 and UDP1 are loopback
-  pUdp0Send_Data    <= pUdp0Receive_Data;
-  pUdp0Send_Request <= pUdp0Receive_Request;
-  pUdp0Receive_Ack  <= pUdp0Send_Ack;
-  pUdp0Send_Enable  <= pUdp0Receive_Enable;
+  -- UDP0: control packets
+  ctrl_upl_parser_i : ctrl_upl_parser port map(
+    clk   => clk250mhz,
+    reset => sys_reset,
+
+    UPLIn_Request => pUdp0Receive_Request,
+    UPLIn_Enable  => pUdp0Receive_Enable,
+    UPLIn_Data    => pUdp0Receive_Data,
+    UPLIn_Ack     => pUdp0Receive_Ack,
+
+    UPLOut_Request => pUdp0Send_Request,
+    UPLOut_Enable  => pUdp0Send_Enable,
+    UPLOut_Data    => pUdp0Send_Data,
+    UPLOut_Ack     => pUdp0Send_Ack,
+
+    all_reset_kick     => open,
+    dummy_sender_reset => open,
+    dummy_sender_kick  => open,
+
+    memory_addr => open,
+    memory_dout => open,
+    memory_we   => open,
+    memory_din  => (others => '0'),
+
+    device_id  => open,
+    num_qubits => open,
+    round_num  => open,
+    qubit_id   => open,
+    num_info   => open,
+    round_unit => open,
+
+    target_dest_mac => target_dest_mac
+    );
 
   pEther_Send_Data           <= mff_sender_ether_out_data;
   pEther_Send_Request        <= mff_sender_ether_out_req;
   mff_sender_ether_out_ack <= pEther_Send_Ack;
   pEther_Send_Enable         <= mff_sender_ether_out_en;
   
+  -- UDP1: loopback
   pUdp1Send_Data    <= pUdp1Receive_Data;
   pUdp1Send_Request <= pUdp1Receive_Request;
   pUdp1Receive_Ack  <= pUdp1Send_Ack;

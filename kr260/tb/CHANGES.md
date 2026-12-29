@@ -2,6 +2,30 @@
 
 新しい変更を上に書きます。
 
+## eval-latency-sender: 宛先 MAC アドレスの設定
+
+`top_kr260_mff_eval_latency.vhd` の宛先 MAC アドレスを、`top_kr260` と同じ UDP コマンド `E10003` で
+設定できるようにしました。比較の基準は `main` (eeaf3c0) です。
+
+### RTL の変更
+
+- UDP のポート 0 に `ctrl_upl_parser` をつなぎました。ポート 0 のループバックはなくなりました
+  (ポート 1 はループバックのままです)。
+- ビルド時に宛先を決める generic の `DESTINATION_ADDR` は廃止しました。
+- 宛先が 0 の間 (リセット後、未設定のとき) は、VIO の `kick` と `repeat_run` を無効にします。
+  これらを 1 にしたまま宛先を設定すると、その時点で送信が始まります。
+- `E10003` 以外のコマンドには応答しますが、送信には影響しません。kick なども VIO で操作します。
+
+### 実行結果の比較
+
+| テスト | 変更前 (`main`) | 変更後 |
+|---|---|---|
+| `tb_top_kr260_mff_eval_latency` | 合格 (411) | **合格 (868)** |
+| その他の 11 テスト | 合格 | 合格 (ログも一致) |
+
+比較の数が増えたのは、`ctrl_upl_parser` との接続と、宛先による送信の有効化のテストを加えたためです。
+`models/top_kr260_stubs.vhd` には `ctrl_upl_parser` のスタブを加えました。
+
 ## eval-latency-sender での変更
 
 `eval_latency_sender.sv` に連続送信とフレーム間隔の機能を加え、これを使うトップモジュール
@@ -65,7 +89,7 @@
 ### トップモジュールの追加 (`top_kr260_mff_eval_latency.vhd`)
 
 `top_kr260` の `mff_sender_wrapper` を `eval_latency_sender` に置き換えたものです。
-UDP のポート 0 とポート 1 は、どちらもループバックです。
+UDP のポート 0 とポート 1 は、どちらもループバックです (ポート 0 は上記の変更で `ctrl_upl_parser` に接続)。
 
 送信の制御には、`vio_0` のうち、このトップでは使わない 2 本を割り当てました。IP の変更は不要です。
 
@@ -78,7 +102,7 @@ UDP のポート 0 とポート 1 は、どちらもループバックです。
 
 | フィールド | 値 |
 |---|---|
-| 宛先 MAC アドレス | generic の `DESTINATION_ADDR` (デフォルトはブロードキャスト) |
+| 宛先 MAC アドレス | generic の `DESTINATION_ADDR` (デフォルトはブロードキャスト)。上記の変更で `E10003` による設定に変更 |
 | 送信元 MAC アドレス | FC:E4:98:10:00:01 (`top_kr260` と同じ) |
 | step ID | リセット後 0 から、1 フレームごとに 1 増える |
 | device ID, #. of Information bits | 0, 1 |

@@ -10,7 +10,8 @@ def main()
   vivado.set_target("xck26-sfvc784-2LV-c")
   vivado.set_board("xilinx.com:kr260_som:part0:1.1")
 
-  vivado.add_sources(["./sources/eval_latency_sender.sv",
+  vivado.add_sources(["./sources/ctrl_upl_parser.sv",
+                      "./sources/eval_latency_sender.sv",
                       "./sources/mff_receiver.sv",
                       "./sources/resetgen.v",
                       "./sources/config_memory_wrapper.v",
@@ -23,6 +24,7 @@ def main()
   vivado.add_ipcores(["./ipcores/clk_wiz_0.xci",
                       "./ipcores/config_memory.xci",
                       "./ipcores/ila_config_memory.xci",
+                      "./ipcores/ila_ctrl_upl_parser.xci",
                       "./ipcores/xxv_ethernet_0.xci",
                       "./ipcores/vio_0.xci",
                       "./ipcores/ila_ether_snoop.xci",
