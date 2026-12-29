@@ -1,31 +1,40 @@
-// Models of the Vivado IP cores instantiated by the modules under test.
-// Probe widths follow kr260/ipcores/*.xci.
-`timescale 1ns/1ps
+// Simplified models of the Vivado IP cores (kr260/ipcores/*.xci) used by the
+// Verilog/SystemVerilog modules. DO NOT add this file to Vivado projects.
 `default_nettype none
 
-// 1024 x 32bit single port RAM, read latency = 2 (primitive output register enabled)
-// Testbenches may write "mem" hierarchically to set the initial contents.
+// Block memory generator: 32bit x 1024, read latency = 2
+// (Register_PortA_Output_of_Memory_Primitives = true)
 module config_memory
   (
-   input  wire clka,
-   input  wire ena,
-   input  wire [0:0] wea,
-   input  wire [9:0] addra,
-   input  wire [31:0] dina,
-   output reg  [31:0] douta
+   input wire clka,
+   input wire ena,
+   input wire [0:0] wea,
+   input wire [9:0] addra,
+   input wire [31:0] dina,
+   output reg [31:0] douta
    );
+
     reg [31:0] mem [0:1023];
-    reg [31:0] q;
+    reg [31:0] latch;
+
     integer i;
-    initial for(i = 0; i < 1024; i = i + 1) mem[i] = 0;
+    initial begin
+	for(i = 0; i < 1024; i = i + 1) mem[i] = 0;
+	latch = 0;
+	douta = 0;
+    end
+
     always @(posedge clka) begin
 	if(ena) begin
 	    if(wea[0]) mem[addra] <= dina;
-	    q <= wea[0] ? dina : mem[addra];
-	    douta <= q;
+	    latch <= wea[0] ? dina : mem[addra];
+	    douta <= latch;
 	end
     end
+
 endmodule // config_memory
+
+// ILAs: empty modules
 
 module ila_config_memory
   (
@@ -46,7 +55,8 @@ module ila_ctrl_upl_parser
   (
    input wire clk,
    input wire [63:0] probe0,
-   input wire [130:0] probe1, probe2
+   input wire [130:0] probe1,
+   input wire [130:0] probe2
    );
 endmodule // ila_ctrl_upl_parser
 

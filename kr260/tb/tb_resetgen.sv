@@ -1,73 +1,62 @@
-// Testbench for resetgen
-//  - reset_out is asserted from power-on
-//  - reset_out is released RESET_NUM+2 clocks after reset_n is deasserted
-//  - reset_n restarts the sequence, even in the middle of counting
 `timescale 1ns/1ps
 `default_nettype none
 
 module tb_resetgen;
-    localparam RESET_NUM = 50;
+`include "tb_util.svh"
 
-    reg clk = 0;
-    always #2 clk = ~clk;
+    localparam RESET_NUM = 20;
 
-    reg reset_n = 0;
+    logic reset_n = 1;
     wire reset_out;
 
-    `include "tb_common.svh"
+    resetgen#(.RESET_NUM(RESET_NUM)) dut(.clk(clk), .reset_n(reset_n), .reset_out(reset_out));
 
-    resetgen #(.RESET_NUM(RESET_NUM)) dut(.clk(clk), .reset_n(reset_n), .reset_out(reset_out));
-
-    // Release reset_n and count the clock edges until reset_out is released
-    task check_release(input [8*32-1:0] name);
+    // Count clock edges with reset_n=1 until reset_out is deasserted.
+    task check_release(input string name);
 	integer n;
-	begin
-	    @(negedge clk);
-	    reset_n = 1;
-	    n = 0;
-	    while(reset_out === 1'b1 && n < RESET_NUM * 10) begin
-		@(negedge clk);
-		n = n + 1;
-	    end
-	    $display("%0s: released after %0d clocks", name, n);
-	    `CHECK_EQ(n, RESET_NUM + 2, "reset length")
+	n = 0;
+	while(reset_out !== 0 && n < 10*RESET_NUM) begin
+	    @(posedge clk);
+	    n = n + 1;
+	    #1;
 	end
+	// the counter has to exceed RESET_NUM (RESET_NUM+1 edges), then 1 edge for the output register
+	check_eq(name, n, RESET_NUM + 2);
     endtask
 
     initial begin
-	#1 `CHECK_EQ(reset_out, 1'b1, "asserted from power-on")
-	repeat(RESET_NUM * 2) begin
-	    @(negedge clk);
-	    `CHECK_EQ(reset_out, 1'b1, "asserted while reset_n = 0")
-	end
-	check_release("power-on");
+	// power-on: asserted from the initial value, without reset_n
+	#1;
+	check_eq("asserted at power-on", reset_out, 1);
+	check_release("power-on release");
 
-	// Must not be asserted again, beyond the saturation of the counter
-	repeat(RESET_NUM * 10) begin
-	    @(negedge clk);
-	    `CHECK_EQ(reset_out, 1'b0, "stays released")
+	// stays deasserted, also after the counter saturates
+	repeat(RESET_NUM + 300) begin
+	    @(posedge clk); #1;
+	    if(reset_out !== 0) check_eq("stay deasserted", reset_out, 0);
 	end
 
-	// Reset again by a single-cycle pulse
+	// 1-cycle reset_n asserts reset again
 	reset_n = 0;
-	@(negedge clk);
-	`CHECK_EQ(reset_out, 1'b1, "asserted again by reset_n")
-	check_release("second reset");
-
-	// Restart in the middle of counting
-	reset_n = 0;
-	@(negedge clk);
+	@(posedge clk); #1;
+	check_eq("asserted by reset_n", reset_out, 1);
 	reset_n = 1;
-	repeat(RESET_NUM / 2) @(negedge clk);
-	`CHECK_EQ(reset_out, 1'b1, "still counting")
+	check_release("release after reset_n");
+
+	// reset_n during counting restarts the counter
 	reset_n = 0;
-	@(negedge clk);
-	check_release("restart while counting");
+	@(posedge clk); #1;
+	reset_n = 1;
+	repeat(RESET_NUM / 2) @(posedge clk);
+	#1 reset_n = 0;
+	repeat(5) @(posedge clk);
+	#1;
+	check_eq("asserted while reset_n is low", reset_out, 1);
+	reset_n = 1;
+	check_release("release after restart");
 
-	tb_finish;
+	finish_test("tb_resetgen");
     end
-
-    initial tb_watchdog(100000);
 
 endmodule // tb_resetgen
 

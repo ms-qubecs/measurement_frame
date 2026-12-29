@@ -1,49 +1,93 @@
-# Testbenches for kr260/sources
+# kr260/sources のテストベンチ
 
-Self-checking testbenches, one for each module in `kr260/sources`.
+`kr260/sources` の各モジュールに対応する自己判定型テストベンチです。
+Vivado は不要で、Icarus Verilog と GHDL で実行できます。
 
-## Requirements
+## 実行方法
 
-- Icarus Verilog (tested with 11.0)
-- GHDL (tested with 2.0.0) and Perl, only for `tb_top_kr260`
+必要なもの: `iverilog`, `ghdl`, `make` (Icarus Verilog 11.0, GHDL 2.0.0 で確認)
 
-Vivado is not required.
-
-## Usage
-
-```
-$ make -j4                            # run all testbenches
-$ make tb_mff_sender                  # run one testbench
-$ make tb_mff_sender VCD=1            # dump build/tb_mff_sender.vcd as well
-$ make tb_top_kr260 FULL_RESET=1      # without skipping the 3.7M clocks of reset
+```bash
+$ cd kr260/tb
+$ make                        # 全テストを実行
+$ make tb_mff_sender          # 1つだけ実行
+$ make tb_mff_sender DUMP=1   # 波形も出力 (build/tb_mff_sender.vcd、tb_top_kr260 は .ghw)
+$ make clean
 ```
 
-`make` fails if any testbench fails. Logs are stored in `build/*.log`.
+ログは `build/<テスト名>.log` に残ります。
 
-## Testbenches
+## 合否の判断方法
 
-| Testbench | Module under test |
+**`make` の終了コードが 0 なら合格、0 以外なら不合格です。**
+全テストが合格すると、最後に `all testbenches passed` と表示されます。
+途中で不合格があっても残りのテストは実行され、最後に `FAILED: <テスト名> ...` と表示されます。
+
+各テストの出力は次のとおりです。
+
+| 出力 | 意味 |
 |---|---|
-| `tb_resetgen.sv` | `resetgen` |
-| `tb_config_memory_wrapper.sv` | `config_memory_wrapper` |
-| `tb_dummy_sender_storage.sv` | `dummy_sender_storage` |
-| `tb_dummy_sender_frame_fifo.sv` | `dummy_sender_frame_fifo` |
-| `tb_ctrl_upl_parser.sv` | `ctrl_upl_parser` |
-| `tb_eval_latency_sender.sv` | `eval_latency_sender` |
-| `tb_mff_receiver.sv` | `mff_receiver` |
-| `tb_mff_sender_etherout.sv` | `mff_sender_etherout` |
-| `tb_mff_sender.sv` | `mff_sender` |
-| `tb_mff_sender_wrapper.sv` | `mff_sender_wrapper` |
-| `tb_top_kr260.sv` | `top_kr260` (`top_kr260_mff_sender.vhd`) |
+| `TB_PASS <テスト名> (N checks)` | 合格。N 個の比較がすべて一致した |
+| `[ERROR] <時刻>: <項目>: actual=... expected=...` | 比較の不一致。actual が DUT の出力、expected が期待値 (16進) |
+| `TB_FAIL <テスト名> (M errors / N checks)` | 不合格。M 個の比較が不一致 |
+| `TB_FAIL timeout` | 不合格。200,000 クロック以内に終了しなかった (SystemVerilog のテストのみ) |
 
-- `include/`: check macros, UDP control packet driver and Ethernet frame receiver
-- `models/`: behavioral models of XPM macros and stubs of the IP cores
+- Makefile は、ログに `TB_PASS` があるときだけ合格とします。コンパイルエラーや異常終了も不合格です。
+- 比較では X/Z も区別するので、不定値が出力された場合は不一致になります。
+- `ether_sink.sv` を使うテストは、送信ハンドシェイク (ack の次のクロックから en、フレーム中は req=0) も
+  監視します。違反は `protocol errors` の不一致として不合格になります。
+- iverilog の `Port ... expects 1 bits, got 32` という警告は、RTL が `.ena(1)` のように幅なし定数を
+  接続しているためのもので、合否には影響しません。
 
-## Limitations
+## テストの内容
 
-- XPM macros and IP cores are replaced by simple models. `dummy_sender_storage` and
-  `dummy_sender_frame_fifo` are thin wrappers of XPM, so their testbenches check the
-  parameters and connections against the models, not the XPM library itself.
-- `top_kr260` is converted to Verilog by GHDL before simulation. The PCS/PMA and the
-  UDP/IP core are stubs.
-- `USER_LED` is not checked, because the heartbeat counters have no initial value.
+| テスト | 対象 | 確認する内容 |
+|---|---|---|
+| `tb_resetgen` | `resetgen.v` | 電源投入時のリセット、解除までのクロック数 (`RESET_NUM`+2)、`reset_n` による再リセットとカウントのやり直し |
+| `tb_config_memory_wrapper` | `config_memory_wrapper.v` | メモリが 0 のときのデフォルト値、一部だけ設定した場合、全 8 ポートと VERSION の読み込み、リセット後の値の保持 |
+| `tb_ctrl_upl_parser` | `ctrl_upl_parser.sv` | 全コマンド (E00000, E10000〜E10006) と未知コマンドの応答、出力信号、副作用がないこと、内部カウンタの開始・停止・再開の値、応答 ack の遅延 |
+| `tb_dummy_sender_frame_fifo` | `dummy_sender_frame_fifo.sv` | FWFT 動作、順序、full/empty、full 時の書き込み破棄、ランダムな同時読み書き、リセットによる破棄 |
+| `tb_dummy_sender_storage` | `dummy_sender_storage.sv` | 両ポート・別クロックでの全 128 ワードの読み書き、読み出しレイテンシ 2、write_first、`ena` |
+| `tb_eval_latency_sender` | `eval_latency_sender.sv` | ペイロード長 (最小 24 バイト、ビート境界の前後、1464 バイト) ごとのビート数・長さ・ヘッダ・パディング、tick_counter、入力のラッチ、busy 中や押し続けた kick の扱い |
+| `tb_mff_receiver` | `mff_receiver.sv` | 全フィールドの抽出、1 フレームにつき 1 回の `mff_valid`、フレーム長 5〜12 ビート、EtherType による選別、1 クロック間隔の連続受信、受信中のリセット |
+| `tb_mff_sender_etherout` | `mff_sender_etherout.sv` | フレームの内容、tick_counter、ack の遅延、連続送信の順序と間隔 (`wait_const`+1)、リセットによる破棄 |
+| `tb_mff_sender` | `mff_sender.sv` | ストレージの読み書き、ラウンド数、step ID、128 ワードを超える循環読み出し、マスク、ラウンド間隔 (`sender_measure_wait_const`+5)、round_num=0、busy 中の kick、`mff_sender_reset` |
+| `tb_mff_sender_wrapper` | `mff_sender_wrapper.sv` | UDP コマンドによる書き込み・設定・kick から Ethernet フレーム出力までの一連の動作 |
+| `tb_top_kr260` | `top_kr260_mff_sender.vhd` | **結線のみ。** リセットの分配、UDP0/UDP1/Ethernet/snoop/XGMII の接続、VIO によるネットワーク設定の切り替え、定数、tick_counter |
+
+## ファイル構成
+
+| ファイル | 内容 |
+|---|---|
+| `tb_*.sv`, `tb_top_kr260.vhd` | テストベンチ |
+| `tb_util.svh` | クロック、比較 (`check_eq`)、合否表示、タイムアウト |
+| `ether_sink.sv` | Ethernet 送信インターフェースの受け側。ack を返し、フレームを記録する |
+| `upl_host.sv` | UDP コマンドの送信と応答の受信 |
+| `models/xpm_models.sv` | XPM の FIFO とメモリの簡易モデル |
+| `models/ip_models.sv` | `config_memory` のモデルと、ILA の空モジュール |
+| `models/top_kr260_stubs.vhd` | `top_kr260` が使う全コンポーネントのスタブ |
+
+`models/` は実物の XPM や IP と名前が衝突するため、Vivado のプロジェクトには追加しないでください。
+
+## このテストで確認できないこと
+
+- XPM と IP は簡易モデルです。実物とはフラグの遅延やリセット中の挙動などが異なる可能性があります。
+- `tb_top_kr260` ではサブモジュールがすべてスタブです。e7UDPIP や 10G Ethernet を含む動作は確認しません。
+- `USER_LED` は確認しません。カウンタに初期値がなく、シミュレーションでは不定値になるためです。
+- 論理シミュレーションのみで、タイミングや CDC は対象外です。
+
+## 既知の挙動
+
+テスト作成時にシミュレーションで確認した、注意が必要な RTL の挙動です。
+合否の対象には**含めていません**。
+
+1. **ラウンド数が多いとフレームが欠落する** (`mff_sender.sv`)。フレーム FIFO (512 段) の full を見ていないため、
+   生成が送信より速いと、あふれたフレームが通知なく失われます。
+   例: `round_num`=1000, `wait_const`=0x100, `sender_measure_wait_const`=0 では 532 フレームしか送信されず、
+   step ID が 522 から 534 に飛びました (数値は FIFO モデルに依存)。
+2. **E00000 (all reset) に 2 ビート目のデータがあると誤動作する** (`ctrl_upl_parser.sv`)。残りのデータを次の
+   UDP ヘッダと解釈し、不正な宛先に E100FF を応答します。テストでは 1 ビートのデータで送っています。
+3. **内部カウンタは kick の時点ではなく、kick への応答の送信完了後に始まる** (`ctrl_upl_parser.sv`)。
+   kick から STOP_TIMER の受信まで 312 クロックでも、応答の ack が 200 クロック遅れると結果は 105 でした。
+4. **MEM_READ の応答の下位 64 ビットは未接続** (`mff_sender_wrapper.sv`)。シミュレーションでは Z になるため、
+   上位 64 ビットだけを比較しています。

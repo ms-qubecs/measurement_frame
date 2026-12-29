@@ -1,64 +1,54 @@
-# Simulation of kr260/sources with open source tools
-#   make            run all testbenches
-#   make tb_xxx     run one testbench
-#   make tb_xxx VCD=1   also dump build/tb_xxx.vcd
-#   make tb_top_kr260 FULL_RESET=1
-#                   wait for the whole reset period (3.7M clocks, about 1 minute)
+# Run testbenches with Icarus Verilog and GHDL (Vivado is not required)
+#
+#   make                    run all testbenches
+#   make tb_mff_sender      run a testbench
+#   make tb_mff_sender DUMP=1   also generate build/tb_mff_sender.vcd (.ghw for tb_top_kr260)
 
-SRC   = ../sources
-BUILD = build
+IVERILOG ?= iverilog
+VVP      ?= vvp
+GHDL     ?= ghdl
 
-IVERILOG = iverilog
-VVP      = vvp
-GHDL     = ghdl
-IVFLAGS  = -g2012 -Wall -Wno-timescale -Iinclude
+SRC   := ../sources
+BUILD := build
 
-MODELS = models/xpm_models.sv models/ip_models.sv
+SV_TBS := tb_resetgen \
+	  tb_config_memory_wrapper \
+	  tb_ctrl_upl_parser \
+	  tb_dummy_sender_frame_fifo \
+	  tb_dummy_sender_storage \
+	  tb_eval_latency_sender \
+	  tb_mff_receiver \
+	  tb_mff_sender_etherout \
+	  tb_mff_sender \
+	  tb_mff_sender_wrapper
+VHDL_TBS := tb_top_kr260
+TBS := $(SV_TBS) $(VHDL_TBS)
 
-RTL_tb_resetgen                = resetgen.v
-RTL_tb_config_memory_wrapper   = config_memory_wrapper.v
-RTL_tb_dummy_sender_storage    = dummy_sender_storage.sv
-RTL_tb_dummy_sender_frame_fifo = dummy_sender_frame_fifo.sv
-RTL_tb_ctrl_upl_parser         = ctrl_upl_parser.sv
-RTL_tb_eval_latency_sender     = eval_latency_sender.sv
-RTL_tb_mff_receiver            = mff_receiver.sv
-RTL_tb_mff_sender_etherout     = mff_sender_etherout.sv dummy_sender_frame_fifo.sv
-RTL_tb_mff_sender              = mff_sender.sv dummy_sender_storage.sv $(RTL_tb_mff_sender_etherout)
-RTL_tb_mff_sender_wrapper      = mff_sender_wrapper.sv ctrl_upl_parser.sv $(RTL_tb_mff_sender)
-RTL_tb_top_kr260               = $(RTL_tb_mff_sender_wrapper) mff_receiver.sv config_memory_wrapper.v resetgen.v
+LIB_SRCS  := $(filter-out $(SRC)/top_%,$(wildcard $(SRC)/*.v $(SRC)/*.sv))
+LIB_SRCS  += ether_sink.sv upl_host.sv models/xpm_models.sv models/ip_models.sv
+VHDL_SRCS := models/top_kr260_stubs.vhd $(SRC)/top_kr260_mff_sender.vhd tb_top_kr260.vhd
 
-EXTRA_tb_top_kr260 = models/top_ip_stubs.sv $(BUILD)/top_kr260.v
+.PHONY: all clean $(TBS)
 
-TESTS = $(sort $(basename $(wildcard tb_*.sv)))
+all:
+	@failed=""; \
+	for t in $(TBS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "all testbenches passed"
 
-.PHONY: all clean $(TESTS)
-.SECONDARY:
+$(BUILD):
+	mkdir -p $@
 
-all: $(TESTS)
+$(SV_TBS): | $(BUILD)
+	@$(IVERILOG) -g2012 -I. $(if $(DUMP),'-DDUMP="$(BUILD)/$@.vcd"') -s $@ -o $(BUILD)/$@.vvp $@.sv $(LIB_SRCS)
+	@$(VVP) -N $(BUILD)/$@.vvp > $(BUILD)/$@.log 2>&1; cat $(BUILD)/$@.log; grep -q '^TB_PASS' $(BUILD)/$@.log
 
-# vvp does not reflect the test result in the exit status, so check the log.
-$(TESTS): %: $(BUILD)/%.vvp
-	@echo "== $@"
-	@$(VVP) -n $< $(if $(VCD),+vcd=$(BUILD)/$@.vcd) $(if $(FULL_RESET),+full_reset) > $(BUILD)/$@.log 2>&1; \
-	 tail -n 20 $(BUILD)/$@.log; \
-	 grep -q '^TEST PASSED' $(BUILD)/$@.log && ! grep -q 'ERROR' $(BUILD)/$@.log
-
-.SECONDEXPANSION:
-$(BUILD)/%.vvp: %.sv $$(addprefix $(SRC)/,$$(RTL_$$*)) $$(EXTRA_$$*) $(MODELS) $(wildcard include/*.svh) Makefile
-	@mkdir -p $(BUILD)
-	$(IVERILOG) $(IVFLAGS) -s $* -o $@ $< $(addprefix $(SRC)/,$(RTL_$*)) $(EXTRA_$*) $(MODELS)
-
-# The top module is written in VHDL. Convert it to Verilog, and remove the empty
-# modules which GHDL generates for the unbound components.
-# GHDL 2.0 writes constants wider than 32 bits as "0101..." without the size, which
-# Verilog takes as a character string, so they are rewritten to sized binary literals.
-$(BUILD)/top_kr260.v: $(SRC)/top_kr260_mff_sender.vhd Makefile
-	@mkdir -p $(BUILD)/ghdl
-	$(GHDL) --synth --std=08 --workdir=$(BUILD)/ghdl -Wno-binding --out=verilog $< -e top_kr260 > $@.tmp
-	sed -n '/^module top_kr260$$/,$$p' $@.tmp | \
-	 perl -pe 's/"([01XZxz]+)"/length($$1) . "\x27b" . $$1/ge' > $@
-	@rm -f $@.tmp
-	@grep -q '^module top_kr260$$' $@
+tb_top_kr260: | $(BUILD)
+	@$(GHDL) -a --std=08 --workdir=$(BUILD) $(VHDL_SRCS)
+	@$(GHDL) -e --std=08 --workdir=$(BUILD) -o $(BUILD)/$@ $@
+	@$(GHDL) -r --std=08 --workdir=$(BUILD) $@ --ieee-asserts=disable-at-0 \
+	  $(if $(DUMP),--wave=$(BUILD)/$@.ghw) > $(BUILD)/$@.log 2>&1; \
+	cat $(BUILD)/$@.log; grep -q 'TB_PASS' $(BUILD)/$@.log
 
 clean:
 	-rm -rf $(BUILD)

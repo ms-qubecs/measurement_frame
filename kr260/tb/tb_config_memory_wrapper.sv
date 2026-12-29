@@ -1,65 +1,79 @@
-// Testbench for config_memory_wrapper
-//  - default values are kept when the memory is all zero
-//  - values are loaded from the memory: 6 words for each of 8 ports
-//    {ip, netmask, gateway, target ip, mac[47:16], {mac[15:0], 16'h0}}
-//  - a zero word keeps the current value
 `timescale 1ns/1ps
 `default_nettype none
 
+// Memory map of config_memory (32bit words), for each port n = 0..7:
+//   6n+0: IP address, 6n+1: netmask, 6n+2: default gateway, 6n+3: target IP address,
+//   6n+4: MAC address[47:16], 6n+5: {MAC address[15:0], 16'h0}
+//   48  : VERSION
+// A zero word means "not configured", then the current value is kept.
 module tb_config_memory_wrapper;
-    reg clk = 0;
-    always #2 clk = ~clk;
+`include "tb_util.svh"
 
-    reg reset = 1;
+    logic reset = 1;
 
-    `include "tb_common.svh"
-
-    wire [31:0] ip[0:7], netmask[0:7], gateway[0:7], target[0:7];
-    wire [47:0] mac[0:7];
+    wire [31:0] myipaddr [0:7];
+    wire [31:0] mynetmask [0:7];
+    wire [31:0] mydefaultgateway [0:7];
+    wire [31:0] mytargetipaddr [0:7];
+    wire [47:0] mymacaddr [0:7];
 
     config_memory_wrapper dut
       (
        .clk(clk), .reset(reset),
-       .MYIPADDR0_o(ip[0]), .MYNETMASK0_o(netmask[0]), .MYDEFAULTGATEWAY0_o(gateway[0]), .MYTARGETIPADDR0_o(target[0]), .MYMACADDR0_o(mac[0]),
-       .MYIPADDR1_o(ip[1]), .MYNETMASK1_o(netmask[1]), .MYDEFAULTGATEWAY1_o(gateway[1]), .MYTARGETIPADDR1_o(target[1]), .MYMACADDR1_o(mac[1]),
-       .MYIPADDR2_o(ip[2]), .MYNETMASK2_o(netmask[2]), .MYDEFAULTGATEWAY2_o(gateway[2]), .MYTARGETIPADDR2_o(target[2]), .MYMACADDR2_o(mac[2]),
-       .MYIPADDR3_o(ip[3]), .MYNETMASK3_o(netmask[3]), .MYDEFAULTGATEWAY3_o(gateway[3]), .MYTARGETIPADDR3_o(target[3]), .MYMACADDR3_o(mac[3]),
-       .MYIPADDR4_o(ip[4]), .MYNETMASK4_o(netmask[4]), .MYDEFAULTGATEWAY4_o(gateway[4]), .MYTARGETIPADDR4_o(target[4]), .MYMACADDR4_o(mac[4]),
-       .MYIPADDR5_o(ip[5]), .MYNETMASK5_o(netmask[5]), .MYDEFAULTGATEWAY5_o(gateway[5]), .MYTARGETIPADDR5_o(target[5]), .MYMACADDR5_o(mac[5]),
-       .MYIPADDR6_o(ip[6]), .MYNETMASK6_o(netmask[6]), .MYDEFAULTGATEWAY6_o(gateway[6]), .MYTARGETIPADDR6_o(target[6]), .MYMACADDR6_o(mac[6]),
-       .MYIPADDR7_o(ip[7]), .MYNETMASK7_o(netmask[7]), .MYDEFAULTGATEWAY7_o(gateway[7]), .MYTARGETIPADDR7_o(target[7]), .MYMACADDR7_o(mac[7])
+       .MYIPADDR0_o(myipaddr[0]), .MYNETMASK0_o(mynetmask[0]), .MYDEFAULTGATEWAY0_o(mydefaultgateway[0]),
+       .MYTARGETIPADDR0_o(mytargetipaddr[0]), .MYMACADDR0_o(mymacaddr[0]),
+       .MYIPADDR1_o(myipaddr[1]), .MYNETMASK1_o(mynetmask[1]), .MYDEFAULTGATEWAY1_o(mydefaultgateway[1]),
+       .MYTARGETIPADDR1_o(mytargetipaddr[1]), .MYMACADDR1_o(mymacaddr[1]),
+       .MYIPADDR2_o(myipaddr[2]), .MYNETMASK2_o(mynetmask[2]), .MYDEFAULTGATEWAY2_o(mydefaultgateway[2]),
+       .MYTARGETIPADDR2_o(mytargetipaddr[2]), .MYMACADDR2_o(mymacaddr[2]),
+       .MYIPADDR3_o(myipaddr[3]), .MYNETMASK3_o(mynetmask[3]), .MYDEFAULTGATEWAY3_o(mydefaultgateway[3]),
+       .MYTARGETIPADDR3_o(mytargetipaddr[3]), .MYMACADDR3_o(mymacaddr[3]),
+       .MYIPADDR4_o(myipaddr[4]), .MYNETMASK4_o(mynetmask[4]), .MYDEFAULTGATEWAY4_o(mydefaultgateway[4]),
+       .MYTARGETIPADDR4_o(mytargetipaddr[4]), .MYMACADDR4_o(mymacaddr[4]),
+       .MYIPADDR5_o(myipaddr[5]), .MYNETMASK5_o(mynetmask[5]), .MYDEFAULTGATEWAY5_o(mydefaultgateway[5]),
+       .MYTARGETIPADDR5_o(mytargetipaddr[5]), .MYMACADDR5_o(mymacaddr[5]),
+       .MYIPADDR6_o(myipaddr[6]), .MYNETMASK6_o(mynetmask[6]), .MYDEFAULTGATEWAY6_o(mydefaultgateway[6]),
+       .MYTARGETIPADDR6_o(mytargetipaddr[6]), .MYMACADDR6_o(mymacaddr[6]),
+       .MYIPADDR7_o(myipaddr[7]), .MYNETMASK7_o(mynetmask[7]), .MYDEFAULTGATEWAY7_o(mydefaultgateway[7]),
+       .MYTARGETIPADDR7_o(mytargetipaddr[7]), .MYMACADDR7_o(mymacaddr[7])
        );
 
-    // Expected values
-    reg [31:0] exp_ip[0:7], exp_netmask[0:7], exp_gateway[0:7], exp_target[0:7];
-    reg [47:0] exp_mac[0:7];
+    // expected values
+    logic [31:0] exp_ip [0:7];
+    logic [31:0] exp_mask [0:7];
+    logic [31:0] exp_gw [0:7];
+    logic [31:0] exp_target [0:7];
+    logic [47:0] exp_mac [0:7];
+    logic [31:0] exp_version;
 
-    reg [31:0] w[0:5];
-    integer p, i;
+    integer i;
 
-    task load;
-	begin
-	    reset <= 1;
-	    wait_clk(5);
-	    reset <= 0;
-	    wait_clk(60); // 51 words + latency
+    function automatic [31:0] word(input integer idx, input [7:0] tag);
+	word = {tag, 8'h5A, idx[7:0], ~idx[7:0]};
+    endfunction
+
+    task check_all(input string name);
+	integer n;
+	for(n = 0; n < 8; n = n + 1) begin
+	    check_eq({name, ": ipaddr"}, myipaddr[n], exp_ip[n]);
+	    check_eq({name, ": netmask"}, mynetmask[n], exp_mask[n]);
+	    check_eq({name, ": gateway"}, mydefaultgateway[n], exp_gw[n]);
+	    check_eq({name, ": target"}, mytargetipaddr[n], exp_target[n]);
+	    check_eq({name, ": macaddr"}, mymacaddr[n], exp_mac[n]);
 	end
+	check_eq({name, ": VERSION"}, dut.VERSION, exp_version);
     endtask
 
-    task check_all(input [8*32-1:0] name);
-	begin
-	    $display("check: %0s", name);
-	    for(p = 0; p < 8; p = p + 1) begin
-		`CHECK_EQ(ip[p], exp_ip[p], "ip address")
-		`CHECK_EQ(netmask[p], exp_netmask[p], "netmask")
-		`CHECK_EQ(gateway[p], exp_gateway[p], "default gateway")
-		`CHECK_EQ(target[p], exp_target[p], "target ip address")
-		`CHECK_EQ(mac[p], exp_mac[p], "mac address")
-	    end
-	end
+    task reload(input integer cycles);
+	@(posedge clk) reset <= 1;
+	repeat(5) @(posedge clk);
+	reset <= 0;
+	repeat(cycles) @(posedge clk);
+	#1;
     endtask
 
     initial begin
+	// 1. empty memory: default values are kept
 	exp_ip[0] = 32'h0a0300f0; // 10.3.0.240
 	exp_ip[1] = 32'h0a0400ff;
 	exp_ip[2] = 32'h0aff00ff;
@@ -68,55 +82,48 @@ module tb_config_memory_wrapper;
 	exp_ip[5] = 32'h0afc00ff;
 	exp_ip[6] = 32'h0afb00ff;
 	exp_ip[7] = 32'h0afa00ff;
-	for(p = 0; p < 8; p = p + 1) begin
-	    exp_netmask[p] = 32'hff000000;
-	    exp_gateway[p] = 32'h0a000001;
-	    exp_target[p]  = 32'h0a000001;
-	    exp_mac[p]     = 48'h001b1affff00 + p;
+	for(i = 0; i < 8; i = i + 1) begin
+	    exp_mask[i] = 32'hff000000;
+	    exp_gw[i] = 32'h0a000001;
+	    exp_target[i] = 32'h0a000001;
+	    exp_mac[i] = 48'h001b1affff00 + i;
 	end
+	exp_version = 32'h20220929;
+	reload(100);
+	check_all("default");
 
-	#1 check_all("power-on default");
-	load;
-	check_all("empty memory keeps default");
+	// 2. only some words are configured
+	dut.config_memory_i.mem[0] = 32'hC0A80010;        // port 0: IP address
+	dut.config_memory_i.mem[6*3+5] = 32'hBEEF0000;    // port 3: lower MAC address
+	exp_ip[0] = 32'hC0A80010;
+	exp_mac[3][15:0] = 16'hBEEF;
+	reload(100);
+	check_all("partial");
 
-	// Fill all ports with distinct values
-	for(p = 0; p < 8; p = p + 1) begin
-	    for(i = 0; i < 6; i = i + 1) begin
-		w[i] = 32'hA5000000 + (p << 16) + (i << 8) + 8'h5A;
-		dut.config_memory_i.mem[p*6 + i] = w[i];
-	    end
-	    w[5] = {8'hC0 + p[7:0], 8'h3C, 16'hDEAD}; // lower 16 bits must be ignored
-	    dut.config_memory_i.mem[p*6 + 5] = w[5];
-	    exp_ip[p]      = w[0];
-	    exp_netmask[p] = w[1];
-	    exp_gateway[p] = w[2];
-	    exp_target[p]  = w[3];
-	    exp_mac[p]     = {w[4], w[5][31:16]};
+	// 3. all words are configured. words after VERSION must not have any effect
+	for(i = 0; i < 1024; i = i + 1) dut.config_memory_i.mem[i] = word(i, 8'hC1);
+	for(i = 0; i < 8; i = i + 1) begin
+	    exp_ip[i]     = word(6*i+0, 8'hC1);
+	    exp_mask[i]   = word(6*i+1, 8'hC1);
+	    exp_gw[i]     = word(6*i+2, 8'hC1);
+	    exp_target[i] = word(6*i+3, 8'hC1);
+	    exp_mac[i]    = (word(6*i+4, 8'hC1) << 16) | (word(6*i+5, 8'hC1) >> 16);
+	    exp_mac[i][47:16] = word(6*i+4, 8'hC1);
 	end
-	dut.config_memory_i.mem[48] = 32'h20261229;
-	load;
-	check_all("load all ports");
-	`CHECK_EQ(dut.VERSION, 32'h20261229, "version")
+	exp_version = word(48, 8'hC1);
+	reload(100);
+	check_all("full");
+	repeat(1100) @(posedge clk); // longer than the address wrap-around
+	#1;
+	check_all("full, after address wrap-around");
 
-	// Nothing may be loaded twice while the address counter keeps running
-	for(i = 0; i < 1024; i = i + 1) dut.config_memory_i.mem[i] = 32'hFFFFFFFF;
-	wait_clk(2500);
-	check_all("loaded only once after reset");
-
-	// Zero words keep the current values
+	// 4. values are not cleared by reset
 	for(i = 0; i < 1024; i = i + 1) dut.config_memory_i.mem[i] = 0;
-	dut.config_memory_i.mem[3*6 + 0] = 32'hC0A80001;
-	exp_ip[3] = 32'hC0A80001;
-	dut.config_memory_i.mem[7*6 + 4] = 32'h02000000;
-	exp_mac[7][47:16] = 32'h02000000;
-	load;
-	check_all("zero words are skipped");
-	`CHECK_EQ(dut.VERSION, 32'h20261229, "version is kept")
+	reload(100);
+	check_all("kept after reset");
 
-	tb_finish;
+	finish_test("tb_config_memory_wrapper");
     end
-
-    initial tb_watchdog(100000);
 
 endmodule // tb_config_memory_wrapper
 

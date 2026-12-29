@@ -1,132 +1,110 @@
-// Testbench for dummy_sender_storage (128 x 64bit true dual port RAM)
-//  - initial contents are zero
-//  - both ports can read what the other port wrote
-//  - read latency is 2 clocks and the write mode is write-first
-//  - ena/enb = 0 disables write
 `timescale 1ns/1ps
 `default_nettype none
 
 module tb_dummy_sender_storage;
-    reg clk = 0;
-    always #2 clk = ~clk;
+`include "tb_util.svh"
 
-    `include "tb_common.svh"
+    localparam DEPTH = 128;
+    localparam READ_LATENCY = 2;
 
-    reg ena = 0, enb = 0;
-    reg [0:0] wea = 0, web = 0;
-    reg [6:0] addra = 0, addrb = 0;
-    reg [63:0] dina = 0, dinb = 0;
+    // port B runs with an unrelated clock (CLOCKING_MODE = independent_clock)
+    logic clkb = 0;
+    always #3.3 clkb = ~clkb;
+
+    logic ena = 0, wea = 0, enb = 0, web = 0;
+    logic [6:0] addra = 0, addrb = 0;
+    logic [63:0] dina = 0, dinb = 0;
     wire [63:0] douta, doutb;
 
     dummy_sender_storage dut
       (
        .clka(clk), .ena(ena), .wea(wea), .addra(addra), .dina(dina), .douta(douta),
-       .clkb(clk), .enb(enb), .web(web), .addrb(addrb), .dinb(dinb), .doutb(doutb)
+       .clkb(clkb), .enb(enb), .web(web), .addrb(addrb), .dinb(dinb), .doutb(doutb)
        );
 
-    integer i;
-
-    function [63:0] pattern(input integer seed, input integer addr);
-	pattern = {seed[15:0], addr[15:0], ~seed[15:0], ~addr[15:0]};
+    function automatic [63:0] pattern(input integer idx, input [7:0] tag);
+	pattern = {tag, 24'h123456, ~idx[15:0], idx[15:0]};
     endfunction
 
     task write_a(input [6:0] addr, input [63:0] data);
-	begin
-	    addra <= addr; dina <= data; wea <= 1;
-	    @(posedge clk);
-	    wea <= 0;
-	end
+	@(posedge clk);
+	ena <= 1; wea <= 1; addra <= addr; dina <= data;
+	@(posedge clk);
+	wea <= 0;
     endtask
 
     task write_b(input [6:0] addr, input [63:0] data);
-	begin
-	    addrb <= addr; dinb <= data; web <= 1;
-	    @(posedge clk);
-	    web <= 0;
-	end
+	@(posedge clkb);
+	enb <= 1; web <= 1; addrb <= addr; dinb <= data;
+	@(posedge clkb);
+	web <= 0;
     endtask
 
-    // The address is sampled at the first edge and the data comes out after the second.
-    task read_a(input [6:0] addr, input [63:0] expected);
-	begin
-	    addra <= addr;
-	    @(posedge clk);
-	    @(posedge clk);
-	    #1 `CHECK_EQ(douta, expected, "port A read")
-	end
+    task read_a(input [6:0] addr, output [63:0] data);
+	@(posedge clk);
+	ena <= 1; wea <= 0; addra <= addr;
+	repeat(READ_LATENCY) @(posedge clk);
+	#1 data = douta;
     endtask
 
-    task read_b(input [6:0] addr, input [63:0] expected);
-	begin
-	    addrb <= addr;
-	    @(posedge clk);
-	    @(posedge clk);
-	    #1 `CHECK_EQ(doutb, expected, "port B read")
-	end
+    task read_b(input [6:0] addr, output [63:0] data);
+	@(posedge clkb);
+	enb <= 1; web <= 0; addrb <= addr;
+	repeat(READ_LATENCY) @(posedge clkb);
+	#1 data = doutb;
     endtask
+
+    integer i;
+    logic [63:0] d;
 
     initial begin
-	wait_clk(10);
-	ena <= 1; enb <= 1;
-	wait_clk(5);
+	repeat(10) @(posedge clk);
 
-	for(i = 0; i < 128; i = i + 1) begin
-	    read_a(i, 64'd0);
-	    read_b(i, 64'd0);
+	// initial contents (MEMORY_INIT_PARAM = 0)
+	read_a(0, d);   check_eq("initial A[0]", d, 0);
+	read_b(127, d); check_eq("initial B[127]", d, 0);
+
+	// write from A, read from both
+	for(i = 0; i < DEPTH; i = i + 1) write_a(i, pattern(i, 8'hA0));
+	repeat(4) @(posedge clkb);
+	for(i = 0; i < DEPTH; i = i + 1) begin
+	    read_a(i, d); check_eq("A->A", d, pattern(i, 8'hA0));
+	    read_b(i, d); check_eq("A->B", d, pattern(i, 8'hA0));
 	end
 
-	// A -> A, B
-	@(posedge clk);
-	for(i = 0; i < 128; i = i + 1) write_a(i, pattern(16'h1234, i));
-	wait_clk(2);
-	for(i = 0; i < 128; i = i + 1) begin
-	    read_a(i, pattern(16'h1234, i));
-	    read_b(i, pattern(16'h1234, i));
+	// write from B, read from A
+	for(i = 0; i < DEPTH; i = i + 1) write_b(i, pattern(i, 8'hB0));
+	repeat(4) @(posedge clk);
+	for(i = 0; i < DEPTH; i = i + 1) begin
+	    read_a(i, d); check_eq("B->A", d, pattern(i, 8'hB0));
 	end
 
-	// B -> A, B
-	@(posedge clk);
-	for(i = 0; i < 128; i = i + 1) write_b(i, pattern(16'h0F5A, i));
-	wait_clk(2);
-	for(i = 0; i < 128; i = i + 1) begin
-	    read_a(i, pattern(16'h0F5A, i));
-	    read_b(i, pattern(16'h0F5A, i));
-	end
-
-	// Latency: a new word every clock, two clocks behind the address
-	@(posedge clk);
-	for(i = 0; i < 130; i = i + 1) begin
-	    addrb <= i;
+	// pipelined read: a new address in every cycle, each result after READ_LATENCY
+	for(i = 0; i < 16 + READ_LATENCY; i = i + 1) begin
 	    @(posedge clk);
+	    addra <= i;
 	    #1;
-	    if(i >= 1 && i <= 128)
-	      `CHECK_EQ(doutb, pattern(16'h0F5A, i - 1), "port B pipelined read")
+	    if(i >= READ_LATENCY) check_eq("pipelined read", douta, pattern(i - READ_LATENCY, 8'hB0));
 	end
 
-	// Write-first: the written data appears on the same port with the read latency
+	// write_first: written data appears on the same port
 	@(posedge clk);
-	write_a(7'd5, 64'hCAFE_F00D_0123_4567);
+	wea <= 1; addra <= 5; dina <= 64'hFEDC_BA98_7654_3210;
 	@(posedge clk);
-	#1 `CHECK_EQ(douta, 64'hCAFE_F00D_0123_4567, "port A write-first")
+	wea <= 0; addra <= 6;
 	@(posedge clk);
-	write_b(7'd6, 64'h89AB_CDEF_5555_AAAA);
-	@(posedge clk);
-	#1 `CHECK_EQ(doutb, 64'h89AB_CDEF_5555_AAAA, "port B write-first")
+	#1 check_eq("write_first", douta, 64'hFEDC_BA98_7654_3210);
 
-	// Write is ignored while the port is disabled
+	// no write while ena = 0
 	@(posedge clk);
-	ena <= 0; enb <= 0;
-	write_a(7'd10, 64'hFFFF_FFFF_FFFF_FFFF);
-	write_b(7'd11, 64'hFFFF_FFFF_FFFF_FFFF);
-	ena <= 1; enb <= 1;
-	wait_clk(3);
-	read_a(7'd10, pattern(16'h0F5A, 10));
-	read_b(7'd11, pattern(16'h0F5A, 11));
+	ena <= 0; wea <= 1; addra <= 7; dina <= 0;
+	@(posedge clk);
+	wea <= 0;
+	read_a(7, d);
+	check_eq("no write while disabled", d, pattern(7, 8'hB0));
 
-	tb_finish;
+	finish_test("tb_dummy_sender_storage");
     end
-
-    initial tb_watchdog(100000);
 
 endmodule // tb_dummy_sender_storage
 

@@ -1,25 +1,19 @@
-// Testbench for mff_sender_etherout
-//  - conversion of a 352bit frame descriptor to an Ethernet frame
-//  - Request/Ack handshake, order of queued frames
-//  - wait_const: idle clocks inserted between frames
 `timescale 1ns/1ps
 `default_nettype none
 
 module tb_mff_sender_etherout;
-    reg clk = 0;
-    always #2 clk = ~clk;
+`include "tb_util.svh"
 
-    `include "tb_common.svh"
-
-    reg [63:0] tick_counter = 64'hFEDC_BA98_0000_0000;
+    logic reset = 1;
+    logic ether_frame_we = 0;
+    logic [351:0] ether_frame_din = 0;
+    logic [63:0] tick_counter = 64'h1122_3344_5566_7700;
     always @(posedge clk) tick_counter <= tick_counter + 1;
+    logic [15:0] wait_const = 0;
 
-    `include "ether_sink.svh"
-
-    reg reset = 1;
-    reg ether_frame_we = 0;
-    reg [351:0] ether_frame_din = 0;
-    reg [15:0] wait_const = 0;
+    wire [127:0] ether_out_data;
+    wire ether_out_req, ether_out_en, ether_out_ack;
+    logic [7:0] ack_delay = 0;
 
     mff_sender_etherout dut
       (
@@ -30,101 +24,102 @@ module tb_mff_sender_etherout;
        .tick_counter(tick_counter), .wait_const(wait_const)
        );
 
-    task push(input integer n);
-	begin
-	    ether_frame_we <= 1;
-	    ether_frame_din <= {48'h020000000000 + n, 48'hFCE498100001 + n,
-				16'h3434, 16'h0002 + n[15:0],
-				32'h13579BDF, n, 32'hA0B0C0D0 + n, 32'h00110040 + n, 32'h00220001 + n,
-				32'h89ABCDEF ^ n, 32'h01234567 + n};
-	    @(posedge clk);
-	    ether_frame_we <= 0;
-	end
-    endtask
+    ether_sink sink
+      (
+       .clk(clk), .reset(reset), .ack_delay(ack_delay),
+       .req(ether_out_req), .en(ether_out_en), .data(ether_out_data), .ack(ether_out_ack),
+       .tick_counter(tick_counter)
+       );
 
-    task check_frame(input integer f, input integer n);
-	ether_check_mff(f, 48'h020000000000 + n, 48'hFCE498100001 + n, 16'h3434, 16'h0002 + n,
-			{32'h13579BDF, n}, 32'hA0B0C0D0 + n, 32'h00110040 + n, 32'h00220001 + n,
-			{32'h89ABCDEF ^ n, 32'h01234567 + n});
-    endtask
-
-    task do_reset;
-	begin
-	    reset <= 1;
-	    wait_clk(5);
-	    reset <= 0;
-	    wait_clk(30); // reset sequence of the FIFO
-	end
-    endtask
-
-    // Clocks from the last word of a frame to the next Request
-    function integer gap(input integer f);
-	gap = ether_req_tick[f] - ether_get_tick(f - 1, 4);
+    function automatic [351:0] make_frame(input integer idx);
+	make_frame = {48'h0011_2233_4455, 48'hFCE4_9810_0001, 16'h3434, 16'h0002,
+		      32'hCAFE_0000, idx[31:0], 32'h8765_4321, 32'h0000_0040, 32'h0000_0003,
+		      ~idx[31:0], idx[31:0]};
     endfunction
 
-    integer i, base, gap0;
+    task push(input integer idx);
+	ether_frame_we <= 1;
+	ether_frame_din <= make_frame(idx);
+	@(posedge clk);
+	ether_frame_we <= 0;
+	ether_frame_din <= {352{1'b1}};
+    endtask
+
+    task wait_frames(input integer num);
+	integer n;
+	n = 0;
+	while(sink.num_frames < num && n < 20000) begin
+	    @(posedge clk); #1;
+	    n = n + 1;
+	end
+	repeat(30) @(posedge clk);
+	check_eq("number of frames", sink.num_frames, num);
+    endtask
+
+    task check_frame(input integer f, input integer idx);
+	logic [127:0] b0, b1, b2, b3;
+	b0 = sink.get_beat(f, 0);
+	b1 = sink.get_beat(f, 1);
+	b2 = sink.get_beat(f, 2);
+	b3 = sink.get_beat(f, 3);
+	check_eq("number of beats", sink.num_beats[f], 5);
+	check_eq("length", b0[127:80], 64); // including FCS
+	check_eq("frame", {b0[79:0], b1, b2, b3[127:112]}, make_frame(idx));
+	check_eq("tick_counter", b3[111:48], sink.get_tick(f, 3));
+	check_eq("padding", {b3[47:0], sink.get_beat(f, 4)}, 0);
+    endtask
+
+    integer i, f, w;
 
     initial begin
-	do_reset;
-	`CHECK_EQ(ether_out_req, 1'b0, "no request without frames")
-	`CHECK_EQ(ether_out_en, 1'b0, "no enable without frames")
-	`CHECK_EQ(ether_out_data, 128'd0, "data is zero while idle")
+	repeat(5) @(posedge clk);
+	reset <= 0;
+	repeat(20) @(posedge clk);
+	check_eq("idle: req", ether_out_req, 0);
+	check_eq("idle: en", ether_out_en, 0);
+	check_eq("no frames", sink.num_frames, 0);
 
-	// Single frame with various Ack delays
-	for(i = 0; i < 5; i = i + 1) begin
-	    ether_ack_delay = i * 7;
+	// single frames with various ack latencies
+	for(i = 0; i < 8; i = i + 1) begin
+	    ack_delay <= i * 3;
 	    push(i);
-	    ether_wait_frames(i + 1);
+	    wait_frames(i + 1);
 	    check_frame(i, i);
 	end
-	wait_clk(100);
-	`CHECK_EQ(ether_frames, 5, "each frame is sent only once")
 
-	// Queue 500 frames without Ack, then drain them
-	base = ether_frames;
-	ether_ack_delay = 0;
-	ether_ack_enable = 0;
-	for(i = 0; i < 500; i = i + 1) push(1000 + i);
-	wait_clk(100);
-	`CHECK_EQ(ether_frames, base, "no frame is sent without Ack")
-	`CHECK_EQ(ether_out_req, 1'b1, "request is kept without Ack")
-	ether_ack_enable = 1;
-	ether_wait_frames(base + 500);
-	for(i = 0; i < 500; i = i + 1) check_frame(base + i, 1000 + i);
-	gap0 = gap(base + 2);
+	// burst: queued frames are sent in order, with the interval of wait_const
+	for(w = 0; w <= 20; w = w + 5) begin
+	    f = sink.num_frames;
+	    wait_const <= w;
+	    ack_delay <= w / 5;
+	    push(1000*w); // the wait_const is loaded at the end of this frame
+	    for(i = 1; i < 10; i = i + 1) push(1000*w + i);
+	    wait_frames(f + 10);
+	    for(i = 0; i < 10; i = i + 1) begin
+		check_frame(f + i, 1000*w + i);
+		if(i > 0) check_eq("interval", sink.req_cycle[f+i] - sink.end_cycle[f+i-1], w + 1);
+	    end
+	end
 
-	// wait_const
-	wait_const <= 100;
-	wait_clk(2);
-	base = ether_frames;
-	for(i = 0; i < 5; i = i + 1) push(2000 + i);
-	ether_wait_frames(base + 5);
-	for(i = 0; i < 5; i = i + 1) check_frame(base + i, 2000 + i);
-	$display("gap between frames: %0d clocks (wait_const=0), %0d clocks (wait_const=100)",
-		 gap0, gap(base + 2));
-	for(i = 2; i < 5; i = i + 1)
-	  `CHECK_EQ(gap(base + i) - gap0, 100, "gap is extended by wait_const")
-
-	// Reset discards queued frames
+	// reset discards queued frames
+	f = sink.num_frames;
 	wait_const <= 0;
-	wait_clk(200);
-	ether_ack_enable = 0;
-	base = ether_frames;
-	for(i = 0; i < 10; i = i + 1) push(3000 + i);
-	wait_clk(10);
-	do_reset;
-	`CHECK_EQ(ether_out_req, 1'b0, "request is canceled by reset")
-	ether_ack_enable = 1;
-	wait_clk(200);
-	`CHECK_EQ(ether_frames, base, "queued frames are discarded by reset")
-	push(4000);
-	ether_wait_frames(base + 1);
-	check_frame(base, 4000);
+	ack_delay <= 100;
+	for(i = 0; i < 5; i = i + 1) push(i);
+	repeat(10) @(posedge clk);
+	reset <= 1;
+	repeat(5) @(posedge clk);
+	reset <= 0;
+	ack_delay <= 0;
+	repeat(200) @(posedge clk);
+	check_eq("discarded by reset", sink.num_frames, f);
+	push(77);
+	wait_frames(f + 1);
+	check_frame(f, 77);
 
-	tb_finish;
+	check_eq("protocol errors", sink.protocol_errors, 0);
+	finish_test("tb_mff_sender_etherout");
     end
-
-    initial tb_watchdog(200000);
 
 endmodule // tb_mff_sender_etherout
 

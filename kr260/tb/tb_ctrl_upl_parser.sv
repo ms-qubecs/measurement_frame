@@ -1,190 +1,207 @@
-// Testbench for ctrl_upl_parser
-// Every command of docs/kr260_control_packet_format.md is sent and
-// both the response and the outputs to the sender are checked.
 `timescale 1ns/1ps
 `default_nettype none
 
 module tb_ctrl_upl_parser;
-    reg clk = 0;
-    always #2 clk = ~clk;
+`include "tb_util.svh"
 
-    `include "tb_common.svh"
-    `include "upl_bfm.svh"
+    logic reset = 1;
 
-    reg reset = 1;
-    wire all_reset_kick, sender_reset, sender_kick;
+    wire UPLIn_Request, UPLIn_Enable, UPLIn_Ack;
+    wire [127:0] UPLIn_Data;
+    wire UPLOut_Request, UPLOut_Enable, UPLOut_Ack;
+    wire [127:0] UPLOut_Data;
+
+    wire all_reset_kick, dummy_sender_reset, dummy_sender_kick;
     wire [31:0] memory_addr;
     wire [127:0] memory_dout;
     wire memory_we;
-    reg [127:0] memory_din = 0;
+    logic [127:0] memory_din = 0;
     wire [15:0] device_id, num_qubits, round_num, qubit_id, num_info, round_unit;
     wire [47:0] target_dest_mac;
 
     ctrl_upl_parser dut
       (
        .clk(clk), .reset(reset),
-       .UPLIn_Request(upl_in_req), .UPLIn_Enable(upl_in_en), .UPLIn_Data(upl_in_data), .UPLIn_Ack(upl_in_ack),
-       .UPLOut_Request(upl_out_req), .UPLOut_Enable(upl_out_en), .UPLOut_Data(upl_out_data), .UPLOut_Ack(upl_out_ack),
+       .UPLIn_Request(UPLIn_Request), .UPLIn_Enable(UPLIn_Enable),
+       .UPLIn_Data(UPLIn_Data), .UPLIn_Ack(UPLIn_Ack),
+       .UPLOut_Request(UPLOut_Request), .UPLOut_Enable(UPLOut_Enable),
+       .UPLOut_Data(UPLOut_Data), .UPLOut_Ack(UPLOut_Ack),
        .all_reset_kick(all_reset_kick),
-       .dummy_sender_reset(sender_reset), .dummy_sender_kick(sender_kick),
-       .memory_addr(memory_addr), .memory_dout(memory_dout), .memory_we(memory_we), .memory_din(memory_din),
+       .dummy_sender_reset(dummy_sender_reset), .dummy_sender_kick(dummy_sender_kick),
+       .memory_addr(memory_addr), .memory_dout(memory_dout), .memory_we(memory_we),
+       .memory_din(memory_din),
        .device_id(device_id), .num_qubits(num_qubits), .round_num(round_num),
        .qubit_id(qubit_id), .num_info(num_info), .round_unit(round_unit),
        .target_dest_mac(target_dest_mac)
        );
 
-    // Memory with 2 clocks of read latency, like dummy_sender_storage
-    reg [127:0] mem [0:127];
-    reg [127:0] mem_q;
-    integer we_num = 0;
+    upl_host host
+      (
+       .clk(clk),
+       .UPLIn_Request(UPLIn_Request), .UPLIn_Enable(UPLIn_Enable),
+       .UPLIn_Data(UPLIn_Data), .UPLIn_Ack(UPLIn_Ack),
+       .UPLOut_Request(UPLOut_Request), .UPLOut_Enable(UPLOut_Enable),
+       .UPLOut_Data(UPLOut_Data), .UPLOut_Ack(UPLOut_Ack)
+       );
+
+    // memory with read latency = 2, as dummy_sender_storage
+    logic [127:0] mem [0:15];
+    logic [127:0] mem_q;
+    integer num_we = 0, num_kick = 0, num_sender_reset = 0, num_all_reset = 0;
+    logic kick_d = 0, sender_reset_d = 0, all_reset_d = 0;
     always @(posedge clk) begin
-	if(memory_we === 1'b1) begin
-	    mem[memory_addr[6:0]] <= memory_dout;
-	    we_num <= we_num + 1;
+	if(memory_we === 1) begin
+	    mem[memory_addr[3:0]] <= memory_dout;
+	    num_we <= num_we + 1;
 	end
-	mem_q <= mem[memory_addr[6:0]];
+	mem_q <= mem[memory_addr[3:0]];
 	memory_din <= mem_q;
-    end
 
-    // Count rising edges of the pulses
-    integer reset_num = 0, kick_num = 0, all_reset_num = 0;
-    reg sender_reset_d = 0, sender_kick_d = 0, all_reset_d = 0;
-    always @(posedge clk) begin
-	sender_reset_d <= sender_reset;
-	sender_kick_d <= sender_kick;
+	// count rising edges
+	kick_d <= dummy_sender_kick;
+	sender_reset_d <= dummy_sender_reset;
 	all_reset_d <= all_reset_kick;
-	if(sender_reset === 1'b1 && !sender_reset_d) reset_num <= reset_num + 1;
-	if(sender_kick === 1'b1 && !sender_kick_d) kick_num <= kick_num + 1;
-	if(all_reset_kick === 1'b1 && !all_reset_d) all_reset_num <= all_reset_num + 1;
+	if(dummy_sender_kick === 1 && kick_d === 0) num_kick <= num_kick + 1;
+	if(dummy_sender_reset === 1 && sender_reset_d === 0) num_sender_reset <= num_sender_reset + 1;
+	if(all_reset_kick === 1 && all_reset_d === 0) num_all_reset <= num_all_reset + 1;
     end
 
-    wire [95:0] config_out = {device_id, num_qubits, round_num, qubit_id, num_info, round_unit};
+    // cycle when STOP_TIMER is received by the DUT
+    integer stop_cycle = 0;
+    always @(posedge clk) begin
+	if(UPLIn_Enable === 1 && UPLIn_Data[127:104] == 24'hE10005) stop_cycle <= host.cycle;
+    end
 
-    task check_pulses(input integer resets, input integer kicks, input integer writes);
-	begin
-	    wait_clk(5);
-	    `CHECK_EQ(reset_num, resets, "number of dummy_sender_reset")
-	    `CHECK_EQ(kick_num, kicks, "number of dummy_sender_kick")
-	    `CHECK_EQ(we_num, writes, "number of memory_we")
-	    `CHECK_EQ({sender_reset, sender_kick, memory_we, all_reset_kick}, 4'd0, "pulses are released")
-	end
+    logic ok;
+
+    // Send a command and check {UDP header, reply opcode, reply data}
+    task run(input string name, input [127:0] data0, input [127:0] data1,
+	     input [127:0] exp0, input [127:0] exp1);
+	host.command(data0, data1, ok);
+	check_eq({name, ": replied"}, ok, 1);
+	check_eq({name, ": reply beats"}, host.reply_beats, 3);
+	check_eq({name, ": reply header"}, host.reply[0],
+		 {host.FPGA_IP, host.HOST_IP, host.FPGA_PORT, host.HOST_PORT, 32'd32});
+	check_eq({name, ": reply data0"}, host.reply[1], exp0);
+	check_eq({name, ": reply data1"}, host.reply[2], exp1);
     endtask
 
-    task get_counter(output [63:0] value);
-	begin
-	    upl_command({24'hE10006, 104'd0}, 128'd0);
-	    `CHECK_EQ(upl_resp0[127:96], 32'hE1001600, "get counter response")
-	    `CHECK_EQ(upl_resp0[31:0], 32'd0, "get counter response: reserved")
-	    `CHECK_EQ(upl_resp1, 128'd0, "get counter response: data")
-	    value = upl_resp0[95:32];
-	end
+    // GET_RESULT. returns the counter value and the cycle when it was observed
+    task get_result(output [63:0] value, output integer at);
+	host.command({24'hE10006, 104'h0}, 0, ok);
+	check_eq("GET_RESULT: replied", ok, 1);
+	check_eq("GET_RESULT: opcode", host.reply[1][127:96], 32'hE1001600);
+	check_eq("GET_RESULT: reserved", host.reply[1][31:0], 0);
+	check_eq("GET_RESULT: data1", host.reply[2], 0);
+	value = host.reply[1][95:32];
+	at = host.reply_cycle[1];
     endtask
 
-    integer i, t0, t1;
-    reg [31:0] addr;
-    reg [63:0] c0, c1;
+    localparam [127:0] DATA_A = 128'h00112233_44556677_8899AABB_CCDDEEFF;
+    localparam [127:0] DATA_B = 128'hF0E1D2C3_B4A59687_78695A4B_3C2D1E0F;
+    localparam [127:0] CONFIG = {16'h1111, 16'h2222, 16'h3333, 16'h4444, 16'h5555, 16'h6666, 32'h7777_7777};
+
+    integer i, t0, t1, started;
+    logic [63:0] v0, v1;
 
     initial begin
-	wait_clk(5);
-	`CHECK_EQ({upl_in_ack, upl_out_req, upl_out_en}, 3'd0, "interfaces are idle during reset")
+	repeat(5) @(posedge clk);
 	reset <= 0;
-	wait_clk(5);
-	`CHECK_EQ(upl_in_ack, 1'b1, "ready after reset")
-	`CHECK_EQ(config_out, 96'd0, "config after reset")
-	`CHECK_EQ(target_dest_mac, 48'd0, "MAC after reset")
+	repeat(3) @(posedge clk);
+	check_eq("config after reset", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit}, 0);
+	check_eq("mac after reset", target_dest_mac, 0);
+	check_eq("ready after reset", UPLIn_Ack, 1);
 
-	// Set config (E10002): the example in the document, then distinct values
-	upl_set_config(16'd0, 16'd64, 16'd4, 16'd0, 16'd1, 16'd0);
-	`CHECK_EQ(config_out, ({16'd0, 16'd64, 16'd4, 16'd0, 16'd1, 16'd0}), "config")
-	upl_set_config(16'h1122, 16'h3344, 16'h5566, 16'h7788, 16'h99AA, 16'hBBCC);
-	`CHECK_EQ(config_out, 96'h1122_3344_5566_7788_99AA_BBCC, "config")
-	check_pulses(0, 0, 0);
+	// run the command set with different latencies of UPLOut_Ack
+	for(i = -1; i < 6; i = i + 3) begin
+	    host.reply_ack_delay = i;
+	    num_we = 0; num_kick = 0; num_sender_reset = 0; num_all_reset = 0;
 
-	// Set MAC address (E10003)
-	upl_set_mac(48'h02_13_24_35_46_57);
-	`CHECK_EQ(target_dest_mac, 48'h02_13_24_35_46_57, "target_dest_mac")
-	`CHECK_EQ(config_out, 96'h1122_3344_5566_7788_99AA_BBCC, "config is kept")
-	check_pulses(0, 0, 0);
+	    run("SENDER_RESET", {24'hE10000, 104'h0}, 0, {24'hE10010, 104'h0}, 0);
+	    check_eq("dummy_sender_reset", num_sender_reset, 1);
 
-	// Memory write/read (E10001)
-	for(i = 0; i < 16; i = i + 1)
-	  upl_mem_write(i * 8, {4{32'hC0DE0000 + i}} ^ 128'h0123456789ABCDEF);
-	check_pulses(0, 0, 16);
-	for(i = 0; i < 16; i = i + 1) begin
-	    addr = i * 8;
-	    `CHECK_EQ(mem[i * 8], {4{32'hC0DE0000 + i}} ^ 128'h0123456789ABCDEF, "memory contents")
-	    upl_command({24'hE10001, 8'd0, addr, 32'd0, 32'd0}, 128'd0);
-	    `CHECK_EQ(upl_resp0, ({24'hE10011, 8'd0, addr, 32'd0, 32'd0}), "memory read response")
-	    `CHECK_EQ(upl_resp1, {4{32'hC0DE0000 + i}} ^ 128'h0123456789ABCDEF, "memory read data")
+	    // memory: {opcode, 8'h0, addr, 31'h0, we, 32'h0}
+	    run("MEM_WRITE 3", {32'hE1000100, 32'd3, 32'd1, 32'd0}, DATA_A ^ i,
+		{32'hE1001100, 32'd3, 32'd1, 32'd0}, DATA_A ^ i);
+	    run("MEM_WRITE 4", {32'hE1000100, 32'd4, 32'd1, 32'd0}, DATA_B,
+		{32'hE1001100, 32'd4, 32'd1, 32'd0}, DATA_B);
+	    check_eq("memory_we pulses", num_we, 2);
+	    run("MEM_READ 3", {32'hE1000100, 32'd3, 32'd0, 32'd0}, 0,
+		{32'hE1001100, 32'd3, 32'd0, 32'd0}, DATA_A ^ i);
+	    run("MEM_READ 4", {32'hE1000100, 32'd4, 32'd0, 32'd0}, 0,
+		{32'hE1001100, 32'd4, 32'd0, 32'd0}, DATA_B);
+	    check_eq("no memory_we by read", num_we, 2);
+
+	    run("SET_CONFIG", {24'hE10002, 104'h0}, CONFIG ^ (128'(i + 1) << 32),
+		{24'hE10012, 104'h0}, {CONFIG[127:32] ^ 96'(i + 1), 32'h0});
+	    check_eq("config", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
+		     CONFIG[127:32] ^ 96'(i + 1));
+
+	    run("SET_MAC", {24'hE10003, 104'h0}, {48'hA0B0C0D0E0F0, 80'hFFFF},
+		{24'hE10013, 104'h0}, {48'hA0B0C0D0E0F0, 80'h0});
+	    check_eq("target_dest_mac", target_dest_mac, 48'hA0B0C0D0E0F0);
+
+	    check_eq("no kick yet", num_kick, 0);
+	    run("SENDER_KICK", {24'hE10004, 104'h0}, 0, {24'hE10014, 104'h0}, 0);
+	    check_eq("dummy_sender_kick", num_kick, 1);
+
+	    run("UNKNOWN", {24'hABCDEF, 104'h0}, 0, {24'hE100FF, 104'h0}, 0);
+
+	    // unrelated commands do not have side effects
+	    check_eq("config kept", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
+		     CONFIG[127:32] ^ 96'(i + 1));
+	    check_eq("mac kept", target_dest_mac, 48'hA0B0C0D0E0F0);
+	    check_eq("kick once", num_kick, 1);
+	    check_eq("sender reset once", num_sender_reset, 1);
+	    check_eq("no all_reset_kick", num_all_reset, 0);
+	    check_eq("kick deasserted", dummy_sender_kick, 0);
+	    check_eq("sender reset deasserted", dummy_sender_reset, 0);
 	end
-	check_pulses(0, 0, 16);
 
-	// Sender reset (E10000): settings are kept
-	upl_simple(24'hE10000, 24'hE10010);
-	check_pulses(1, 0, 16);
-	`CHECK_EQ(config_out, 96'h1122_3344_5566_7788_99AA_BBCC, "config is kept over sender reset")
-	`CHECK_EQ(target_dest_mac, 48'h02_13_24_35_46_57, "MAC is kept over sender reset")
+	// internal counter: starts from 0 when the reply of SENDER_KICK is completed
+	host.reply_ack_delay = 2;
+	run("SENDER_KICK", {24'hE10004, 104'h0}, 0, {24'hE10014, 104'h0}, 0);
+	started = host.reply_cycle[2];
+	repeat(100) @(posedge clk);
+	get_result(v0, t0);
+	check_eq("counter value", v0, t0 - started - 2);
+	repeat(50) @(posedge clk);
+	get_result(v1, t1);
+	check_eq("counter is running", v1 - v0, t1 - t0);
 
-	// Kick (E10004)
-	upl_simple(24'hE10004, 24'hE10014);
-	check_pulses(1, 1, 16);
+	// STOP_TIMER holds the value when the command is received
+	run("STOP_TIMER", {24'hE10005, 104'h0}, 0, {24'hE10015, 104'h0}, 0);
+	get_result(v0, t0);
+	check_eq("stopped value", v0, stop_cycle - started);
+	repeat(50) @(posedge clk);
+	get_result(v1, t1);
+	check_eq("counter is stopped", v1, v0);
 
-	// Counter (E10006): advances every clock, small just after kick
-	get_counter(c0);
-	t0 = upl_resp0_cycle;
-	`CHECK(c0 < 64'd100, "counter is cleared by kick")
-	wait_clk(1000);
-	get_counter(c1);
-	t1 = upl_resp0_cycle;
-	`CHECK_EQ(c1 - c0, 64'd0 + (t1 - t0), "counter counts clocks")
+	// the next kick restarts the counter
+	run("SENDER_KICK", {24'hE10004, 104'h0}, 0, {24'hE10014, 104'h0}, 0);
+	started = host.reply_cycle[2];
+	get_result(v0, t0);
+	check_eq("counter restarted", v0, t0 - started - 2);
 
-	// Stop counter (E10005): the value is held until the next kick
-	upl_simple(24'hE10005, 24'hE10015);
-	get_counter(c0);
-	`CHECK(c0 > c1, "stopped value")
-	wait_clk(500);
-	get_counter(c1);
-	`CHECK_EQ(c1, c0, "counter is held")
-	upl_simple(24'hE10004, 24'hE10014);
-	wait_clk(200);
-	get_counter(c0);
-	`CHECK(c0 >= 64'd200 && c0 < 64'd300, "counter restarts by kick")
-	check_pulses(1, 2, 16);
+	// ALL_RESET: UDP header + 1 beat, without reply
+	i = host.num_replies;
+	host.send({24'hE00000, 104'h0}, 0, 2);
+	repeat(50) @(posedge clk);
+	check_eq("all_reset_kick", num_all_reset, 1);
+	check_eq("all_reset_kick deasserted", all_reset_kick, 0);
+	check_eq("no reply for ALL_RESET", host.num_replies, i);
+	run("SENDER_RESET after ALL_RESET", {24'hE10000, 104'h0}, 0, {24'hE10010, 104'h0}, 0);
 
-	// Undefined command
-	upl_simple(24'hE10007, 24'hE100FF);
-	upl_simple(24'h000000, 24'hE100FF);
-	upl_simple(24'hE20001, 24'hE100FF);
-	check_pulses(1, 2, 16);
-	`CHECK_EQ(config_out, 96'h1122_3344_5566_7788_99AA_BBCC, "config is kept over undefined commands")
-
-	// Response waits for a slow Ack
-	upl_send({24'hE10004, 104'd0}, 128'd0);
-	upl_recv(200);
-	`CHECK_EQ(upl_resp0, {24'hE10014, 104'd0}, "slow Ack: response")
-	check_pulses(1, 3, 16);
-
-	// All reset (E00000). No normal response is defined, so only the pulse is
-	// checked and the parser is initialized by reset afterwards.
-	`CHECK_EQ(all_reset_num, 0, "no all_reset_kick by other commands")
-	upl_send({24'hE00000, 104'd0}, 128'd0);
-	wait_clk(5);
-	`CHECK_EQ(all_reset_num, 1, "all_reset_kick")
-	`CHECK_EQ(all_reset_kick, 1'b0, "all_reset_kick is released")
-
-	// Reset clears the settings
+	// reset clears settings
 	reset <= 1;
-	wait_clk(3);
+	repeat(3) @(posedge clk);
 	reset <= 0;
-	wait_clk(3);
-	`CHECK_EQ(config_out, 96'd0, "config is cleared by reset")
-	`CHECK_EQ(target_dest_mac, 48'd0, "MAC is cleared by reset")
-	upl_set_mac(48'h02_00_00_00_00_01);
+	repeat(3) @(posedge clk);
+	check_eq("config cleared", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit}, 0);
+	check_eq("mac cleared", target_dest_mac, 0);
 
-	tb_finish;
+	finish_test("tb_ctrl_upl_parser");
     end
-
-    initial tb_watchdog(100000);
 
 endmodule // tb_ctrl_upl_parser
 
