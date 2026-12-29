@@ -32,14 +32,21 @@ $ python3 comm_client.py --interface=eno1 \
                          --command=kick
 ```
 
-`commnad` is `kick` or `reset` or `backend`.
+`command` is `kick` or `reset` or `backend`.
+
+For `kick`, the following options are also available.
+
+- `--distance`: code distance (default: 3)
+- `--round`: the number of rounds (default: 4)
+
+See [Communication Packet Format](../docs/comm_packet_format.md) for the packets sent to Comm. server.
 
 
 On Comm. server PC,
 
 ```bash
 $ python comm_server.py --interface=wlo1 \
-                        --target=10.3.0.240
+                        --target-host=10.3.0.240
 ```
 
 `MFF sender` sends measurement frames to `backend-mac` host.

@@ -56,8 +56,8 @@ module ctrl_upl_parser
 		     CTRL_SET_CONFIG,
 		     CTRL_SET_MAC,
 		     CTRL_SENDER_KICK,
-		     CTRL_STOP_TIMER,
-		     CTRL_GET_RESULT
+		     CTRL_STOP_COUNTER,
+		     CTRL_GET_COUNTER
 		     } ctrl_mode;
 
     logic [63:0] internal_counter;
@@ -164,12 +164,12 @@ module ctrl_upl_parser
 			stop_internal_counter <= 0; // deassert stopping internal counter before sending packet
 			ctrl_mode <= CTRL_SENDER_KICK;
 			state <= RECV_DATA1;
-		    end else if(UPLIn_Data[127:104] == 24'hE10005) begin // stop timer
+		    end else if(UPLIn_Data[127:104] == 24'hE10005) begin // stop internal counter
 			stop_internal_counter <= 1; // assert stopping internal counter until next dummy sender kick
-			ctrl_mode <= CTRL_STOP_TIMER;
+			ctrl_mode <= CTRL_STOP_COUNTER;
 			state <= RECV_DATA1;
-		    end else if(UPLIn_Data[127:104] == 24'hE10006) begin // get result
-			ctrl_mode <= CTRL_GET_RESULT;
+		    end else if(UPLIn_Data[127:104] == 24'hE10006) begin // get internal counter value
+			ctrl_mode <= CTRL_GET_COUNTER;
 			state <= RECV_DATA1;
 		    end else begin
 			ctrl_mode <= CTRL_NONE;
@@ -243,10 +243,10 @@ module ctrl_upl_parser
 		    end else if(ctrl_mode == CTRL_SENDER_KICK) begin
 			UPLOut_Data[127:104] <= 24'hE10014;
 			UPLOut_Data[103:0] <= 0;
-		    end else if(ctrl_mode == CTRL_STOP_TIMER) begin
+		    end else if(ctrl_mode == CTRL_STOP_COUNTER) begin
 			UPLOut_Data[127:104] <= 24'hE10015;
 			UPLOut_Data[103:0] <= 0;
-		    end else if(ctrl_mode == CTRL_GET_RESULT) begin
+		    end else if(ctrl_mode == CTRL_GET_COUNTER) begin
 			UPLOut_Data[127:104] <= 24'hE10016;
 			UPLOut_Data[103:96] <= 0;
 			UPLOut_Data[95:32] <= internal_counter;
@@ -278,9 +278,9 @@ module ctrl_upl_parser
 			UPLOut_Data[79:0] <= 0;
 		    end else if(ctrl_mode == CTRL_SENDER_KICK) begin
 			UPLOut_Data <= 0;
-		    end else if(ctrl_mode == CTRL_STOP_TIMER) begin
+		    end else if(ctrl_mode == CTRL_STOP_COUNTER) begin
 			UPLOut_Data <= 0;
-		    end else if(ctrl_mode == CTRL_GET_RESULT) begin
+		    end else if(ctrl_mode == CTRL_GET_COUNTER) begin
 			UPLOut_Data <= 0;
 		    end else begin
 			UPLOut_Data <= 0;

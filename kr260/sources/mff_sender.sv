@@ -50,8 +50,8 @@ module mff_sender
 
     reg [47:0] dest_mac;
     reg [47:0] src_mac;
-    reg [15:0] ether_header_type;
-    reg [15:0] ether_version;
+    reg [15:0] ether_type;
+    reg [15:0] version;
     reg [63:0] step_id;
     reg [31:0] device_id;
     reg [31:0] num_qubits;
@@ -112,8 +112,8 @@ module mff_sender
 		    ether_frame_we <= 0;
 		    dest_mac <= mff_sender_dest_mac;
 		    src_mac <= BASE_SRC_MAC_ADDRESS;
-		    ether_header_type <= 16'h3434;
-		    ether_version <= 16'h0002;
+		    ether_type <= 16'h3434;
+		    version <= 16'h0002;
 		    step_id <= step_id_counter;
 		    device_id <= {16'h0000, mff_sender_device_id};
 		    num_qubits <= {16'h0000, mff_sender_num_qubits};
@@ -124,8 +124,8 @@ module mff_sender
 		    ether_frame_din <= {
 					dest_mac,          // 48bit
 					src_mac,           // 48bit
-					ether_header_type, // 16bit
-					ether_version,     // 16bit
+					ether_type,        // 16bit
+					version,           // 16bit
 					step_id,           // 64bit
 					device_id,         // 32bit,
 					num_qubits,        // 32bit,

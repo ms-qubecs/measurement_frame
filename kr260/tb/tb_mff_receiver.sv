@@ -19,7 +19,7 @@ module tb_mff_receiver;
     wire [47:0] dest_mac, src_mac;
     wire [15:0] ether_type, mff_version;
     wire [63:0] mff_step_id;
-    wire [31:0] mff_device_id, mff_num_of_qubits, mff_num_of_info;
+    wire [31:0] mff_device_id, mff_num_qubits, mff_num_info;
     wire [255:0] mff_payload;
 
     mff_receiver dut
@@ -28,25 +28,25 @@ module tb_mff_receiver;
        .ether_in_req(ether_in_req), .ether_in_en(ether_in_en), .ether_in_data(ether_in_data),
        .mff_valid(mff_valid), .dest_mac(dest_mac), .src_mac(src_mac),
        .ether_type(ether_type), .mff_version(mff_version), .mff_step_id(mff_step_id),
-       .mff_device_id(mff_device_id), .mff_num_of_qubits(mff_num_of_qubits),
-       .mff_num_of_info(mff_num_of_info), .mff_payload(mff_payload)
+       .mff_device_id(mff_device_id), .mff_num_qubits(mff_num_qubits),
+       .mff_num_info(mff_num_info), .mff_payload(mff_payload)
        );
 
-    // Another instance with a different header type
+    // Another instance with a different EtherType
     wire alt_valid;
-    mff_receiver #(.MFF_HEADER_TYPE(16'h88B5)) dut_alt
+    mff_receiver #(.MFF_ETHER_TYPE(16'h88B5)) dut_alt
       (
        .clk(clk), .reset(reset),
        .ether_in_req(ether_in_req), .ether_in_en(ether_in_en), .ether_in_data(ether_in_data),
        .mff_valid(alt_valid), .dest_mac(), .src_mac(),
        .ether_type(), .mff_version(), .mff_step_id(),
-       .mff_device_id(), .mff_num_of_qubits(), .mff_num_of_info(), .mff_payload()
+       .mff_device_id(), .mff_num_qubits(), .mff_num_info(), .mff_payload()
        );
 
     // All fields in the order of the frame format
     localparam W = 48 + 48 + 16 + 16 + 64 + 32 + 32 + 32 + 256; // 544
     wire [W-1:0] fields = {dest_mac, src_mac, ether_type, mff_version, mff_step_id,
-			   mff_device_id, mff_num_of_qubits, mff_num_of_info, mff_payload};
+			   mff_device_id, mff_num_qubits, mff_num_info, mff_payload};
 
     // Capture at every mff_valid
     integer valid_num = 0, alt_valid_num = 0;
@@ -113,11 +113,11 @@ module tb_mff_receiver;
 	send(make_frame(16'h3435, 1), 5, 10);
 	`CHECK_EQ(valid_num, 1, "similar EtherType is ignored")
 
-	// MFF_HEADER_TYPE parameter
-	`CHECK_EQ(alt_valid_num, 0, "MFF_HEADER_TYPE: not matched")
+	// MFF_ETHER_TYPE parameter
+	`CHECK_EQ(alt_valid_num, 0, "MFF_ETHER_TYPE: not matched")
 	send(make_frame(16'h88B5, 1), 5, 10);
-	`CHECK_EQ(alt_valid_num, 1, "MFF_HEADER_TYPE: matched")
-	`CHECK_EQ(valid_num, 1, "MFF_HEADER_TYPE: default instance")
+	`CHECK_EQ(alt_valid_num, 1, "MFF_ETHER_TYPE: matched")
+	`CHECK_EQ(valid_num, 1, "MFF_ETHER_TYPE: default instance")
 
 	// Long frames: words after the 32-byte payload are ignored
 	send(make_frame(16'h3434, 2), 6, 10);

@@ -22,14 +22,14 @@ module tb_eval_latency_sender;
     reg [47:0] destination_addr = 0, source_addr = 0;
     reg [15:0] ether_type = 0, mff_version = 0;
     reg [63:0] step_id = 0;
-    reg [31:0] device_id = 0, num_qubits = 0, num_info_bits = 0, num_of_bytes = 0;
+    reg [31:0] device_id = 0, num_qubits = 0, num_info = 0, num_of_bytes = 0;
 
     eval_latency_sender dut
       (
        .clk(clk), .reset(reset), .kick(kick), .busy(busy),
        .destination_addr(destination_addr), .source_addr(source_addr),
        .ether_type(ether_type), .mff_version(mff_version), .step_id(step_id),
-       .device_id(device_id), .num_qubits(num_qubits), .num_info_bits(num_info_bits),
+       .device_id(device_id), .num_qubits(num_qubits), .num_info(num_info),
        .num_of_bytes(num_of_bytes), .tick_counter(tick_counter),
        .ether_out_data(ether_out_data), .ether_out_req(ether_out_req),
        .ether_out_en(ether_out_en), .ether_out_ack(ether_out_ack)
@@ -44,7 +44,7 @@ module tb_eval_latency_sender;
 	    step_id          <= 64'h1122334455667788 + n;
 	    device_id        <= 32'h99AABBCC + n;
 	    num_qubits       <= 32'h00010040 + n;
-	    num_info_bits    <= 32'h00020001 + n;
+	    num_info         <= 32'h00020001 + n;
 	end
     endtask
 

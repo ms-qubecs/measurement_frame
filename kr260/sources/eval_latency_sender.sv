@@ -15,7 +15,7 @@ module eval_latency_sender
    input wire [63:0] step_id,
    input wire [31:0] device_id,
    input wire [31:0] num_qubits,
-   input wire [31:0] num_info_bits,
+   input wire [31:0] num_info,
 
    input wire [31:0] num_of_bytes,
    input wire [63:0] tick_counter, // to evaluate latency
@@ -45,7 +45,7 @@ module eval_latency_sender
     reg [63:0] step_id_r;
     reg [31:0] device_id_r;
     reg [31:0] num_qubits_r;
-    reg [31:0] num_info_bits_r;
+    reg [31:0] num_info_r;
 
     always @(posedge clk) begin
 	if (reset == 1) begin
@@ -74,7 +74,7 @@ module eval_latency_sender
 			step_id_r <= step_id;
 			device_id_r <= device_id;
 			num_qubits_r <= num_qubits;
-			num_info_bits_r <= num_info_bits;
+			num_info_r <= num_info;
 		    end
 		end
 		WAIT_ACK: begin
@@ -102,7 +102,7 @@ module eval_latency_sender
 		    ether_out_en <= 1;
 		    ether_out_data[127:112] <= device_id_r[15:0];
 		    ether_out_data[111:80]  <= num_qubits_r;
-		    ether_out_data[79:48] <= num_info_bits_r;
+		    ether_out_data[79:48] <= num_info_r;
 		    ether_out_data[47:0] <= tick_counter_r[63:16]; // 6 Bytes
 		    state <= DATA3;
 		end
