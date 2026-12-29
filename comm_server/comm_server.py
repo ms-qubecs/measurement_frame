@@ -63,6 +63,8 @@ def parse_frame(frame: bytes) -> EthernetCommand:
     )
 
 def handle_command(packet: EthernetCommand, target_host: str) -> None:
+    global shots
+
     print()
     print(f"Destination MAC : {format_mac(packet.destination_mac)}")
     print(f"Source MAC      : {format_mac(packet.source_mac)}")
@@ -80,7 +82,7 @@ def handle_command(packet: EthernetCommand, target_host: str) -> None:
         expr = expr_ctrl.ExprCtrl(target_host)
         expr.set_reset()
 
-        SHOTS = 0
+        shots = 0
 
     elif packet.command == CMD_SET_BACKEND:
         if len(packet.arguments) < 6:
@@ -96,8 +98,6 @@ def handle_command(packet: EthernetCommand, target_host: str) -> None:
         expr.set_mac_address_prim(backend_mac)
 
     elif packet.command == CMD_KICK_MEASUREMENT:
-        global shots
-
         if len(packet.arguments) < 8:
             print("Invalid KICK_MEASUREMENT arguments")
             return
