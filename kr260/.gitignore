@@ -1,9 +1,11 @@
 *~
 /prj
+/prj_eval_latency
 *.jou
 *.str
 *.log
 /create_prj.tcl
+/create_prj_eval_latency.tcl
 *.edn
 .Xil
 __pycache__/

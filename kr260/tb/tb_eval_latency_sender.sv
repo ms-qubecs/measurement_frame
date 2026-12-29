@@ -7,6 +7,8 @@ module tb_eval_latency_sender;
     logic reset = 1;
     logic kick = 0;
     wire busy;
+    logic repeat_run = 0;
+    logic [31:0] gap_value = 0;
 
     logic [47:0] destination_addr = 0, source_addr = 0;
     logic [15:0] ether_type = 0, mff_version = 0;
@@ -23,6 +25,7 @@ module tb_eval_latency_sender;
     eval_latency_sender dut
       (
        .clk(clk), .reset(reset), .kick(kick), .busy(busy),
+       .repeat_run(repeat_run), .gap_value(gap_value),
        .destination_addr(destination_addr), .source_addr(source_addr),
        .ether_type(ether_type), .mff_version(mff_version), .step_id(step_id),
        .device_id(device_id), .num_qubits(num_qubits), .num_info(num_info),
@@ -102,6 +105,49 @@ module tb_eval_latency_sender;
 	check_frame(f, tag, bytes);
     endtask
 
+    // Wait until "num" frames are received
+    task wait_frames(input integer num);
+	integer n;
+	n = 0;
+	while(sink.num_frames < num && n < 5000) begin
+	    @(posedge clk); #1;
+	    n = n + 1;
+	end
+	check_eq("frames received", sink.num_frames >= num, 1);
+    endtask
+
+    // Repeat frames with the given gap, and stop during a frame
+    task run_repeat(input integer gap, input integer bytes);
+	integer f, k, total;
+	f = sink.num_frames;
+	@(posedge clk);
+	set_fields(8'hA1);
+	num_of_bytes <= bytes;
+	gap_value <= gap;
+	repeat_run <= 1; // starts without kick
+	repeat(2) @(posedge clk);
+	num_busy_low = 0;
+	wait_frames(f + 2);
+	set_fields(8'hB2); // inputs are latched again at the start of each frame
+	wait_frames(f + 5);
+	check_eq("repeat: busy is kept", num_busy_low, 0);
+	while(ether_out_en !== 1) begin @(posedge clk); #1; end
+	repeat_run <= 0;   // the current frame is completed
+	wait_idle;
+	total = sink.num_frames - f;
+	check_eq("repeat: stopped after the current frame", total, 6);
+	repeat(gap + 50) @(posedge clk);
+	check_eq("repeat: no more frames", sink.num_frames - f, total);
+	for(k = 0; k < total; k = k + 1) begin
+	    // the 3rd frame may have been latched before the inputs are changed
+	    if(k != 2) check_frame(f + k, k < 2 ? 8'hA1 : 8'hB2, bytes);
+	    if(k > 0) check_eq("repeat: interval", sink.req_cycle[f+k] - sink.end_cycle[f+k-1], gap + 1);
+	end
+    endtask
+
+    integer num_busy_low = 0;
+    always @(posedge clk) if(busy !== 1) num_busy_low <= num_busy_low + 1;
+
     integer i, f;
 
     initial begin
@@ -149,6 +195,46 @@ module tb_eval_latency_sender;
 	wait_idle;
 	repeat(50) @(posedge clk);
 	check_eq("kick while busy", sink.num_frames, f + 1);
+
+	// repeat_run: gap_value + 1 cycles from the end of a frame to the next request
+	ack_delay <= 0;
+	run_repeat(0, 24);
+	run_repeat(1, 24);
+	run_repeat(10, 64);
+	ack_delay <= 3;
+	run_repeat(100, 100);
+	ack_delay <= 0;
+
+	// gap_value is reduced below the current count during a gap: the gap ends immediately
+	f = sink.num_frames;
+	gap_value <= 100;
+	repeat_run <= 1;
+	wait_frames(f + 1);
+	repeat(50) @(posedge clk);
+	check_eq("still in the gap", sink.num_frames, f + 1);
+	i = sink.cycle;
+	gap_value <= 10;
+	wait_frames(f + 2);
+	check_eq("reduced gap_value: next request", sink.req_cycle[f+1] - i, 3);
+	repeat_run <= 0;
+	wait_idle;
+
+	// single kick with a gap: busy is kept during the gap, and kick is ignored
+	f = sink.num_frames;
+	gap_value <= 50;
+	@(posedge clk) kick <= 1;
+	@(posedge clk) kick <= 0;
+	wait_frames(f + 1);
+	repeat(20) @(posedge clk);
+	#1 check_eq("busy during the gap", busy, 1);
+	kick <= 1;
+	@(posedge clk) kick <= 0;
+	while(busy !== 0 && sink.cycle - sink.end_cycle[f] < 200) begin @(posedge clk); #1; end
+	check_eq("length of the gap", sink.cycle - sink.end_cycle[f], 50 + 1);
+	repeat(100) @(posedge clk);
+	check_eq("kick during the gap is ignored", sink.num_frames, f + 1);
+	gap_value <= 0;
+	send(8'hC3, 64);
 
 	check_eq("protocol errors", sink.protocol_errors, 0);
 	finish_test("tb_eval_latency_sender");

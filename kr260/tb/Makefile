@@ -2,7 +2,7 @@
 #
 #   make                    run all testbenches
 #   make tb_mff_sender      run a testbench
-#   make tb_mff_sender DUMP=1   also generate build/tb_mff_sender.vcd (.ghw for tb_top_kr260)
+#   make tb_mff_sender DUMP=1   also generate build/tb_mff_sender.vcd (.ghw for tb_top_*)
 
 IVERILOG ?= iverilog
 VVP      ?= vvp
@@ -21,12 +21,13 @@ SV_TBS := tb_resetgen \
 	  tb_mff_sender_etherout \
 	  tb_mff_sender \
 	  tb_mff_sender_wrapper
-VHDL_TBS := tb_top_kr260
+VHDL_TBS := tb_top_kr260 tb_top_kr260_mff_eval_latency
 TBS := $(SV_TBS) $(VHDL_TBS)
 
 LIB_SRCS  := $(filter-out $(SRC)/top_%,$(wildcard $(SRC)/*.v $(SRC)/*.sv))
 LIB_SRCS  += ether_sink.sv upl_host.sv models/xpm_models.sv models/ip_models.sv
-VHDL_SRCS := models/top_kr260_stubs.vhd $(SRC)/top_kr260_mff_sender.vhd tb_top_kr260.vhd
+DUT_tb_top_kr260                  := $(SRC)/top_kr260_mff_sender.vhd
+DUT_tb_top_kr260_mff_eval_latency := $(SRC)/top_kr260_mff_eval_latency.vhd
 
 .PHONY: all clean $(TBS)
 
@@ -41,14 +42,20 @@ $(BUILD):
 
 $(SV_TBS): | $(BUILD)
 	@$(IVERILOG) -g2012 -I. $(if $(DUMP),'-DDUMP="$(BUILD)/$@.vcd"') -s $@ -o $(BUILD)/$@.vvp $@.sv $(LIB_SRCS)
-	@$(VVP) -N $(BUILD)/$@.vvp > $(BUILD)/$@.log 2>&1; cat $(BUILD)/$@.log; grep -q '^TB_PASS' $(BUILD)/$@.log
+	@$(VVP) -N $(BUILD)/$@.vvp > $(BUILD)/$@.log 2>&1; \
+	status=$$?; \
+	cat $(BUILD)/$@.log; \
+	[ $$status -eq 0 ] && grep -q '^TB_PASS' $(BUILD)/$@.log
 
-tb_top_kr260: | $(BUILD)
-	@$(GHDL) -a --std=08 --workdir=$(BUILD) $(VHDL_SRCS)
-	@$(GHDL) -e --std=08 --workdir=$(BUILD) -o $(BUILD)/$@ $@
-	@$(GHDL) -r --std=08 --workdir=$(BUILD) $@ --ieee-asserts=disable-at-0 \
+$(VHDL_TBS): | $(BUILD)
+	@mkdir -p $(BUILD)/$@.work
+	@$(GHDL) -a --std=08 --workdir=$(BUILD)/$@.work models/top_kr260_stubs.vhd $(DUT_$@) $@.vhd
+	@$(GHDL) -e --std=08 --workdir=$(BUILD)/$@.work -o $(BUILD)/$@ $@
+	@$(GHDL) -r --std=08 --workdir=$(BUILD)/$@.work $@ --ieee-asserts=disable-at-0 \
 	  $(if $(DUMP),--wave=$(BUILD)/$@.ghw) > $(BUILD)/$@.log 2>&1; \
-	cat $(BUILD)/$@.log; grep -q 'TB_PASS' $(BUILD)/$@.log
+	status=$$?; \
+	cat $(BUILD)/$@.log; \
+	[ $$status -eq 0 ] && grep -q 'TB_PASS' $(BUILD)/$@.log
 
 clean:
 	-rm -rf $(BUILD)
