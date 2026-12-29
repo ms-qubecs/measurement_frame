@@ -135,11 +135,11 @@ def handle_command(packet: EthernetCommand, target_host: str) -> None:
             print('{:02x}:'.format(i), v.hex(" "))
 
 
-        expr.set_config_data(frontend_id = 0,   # device_id
-                             frontend_num = 64, # num_qubits
+        expr.set_config_data(device_id = 0,
+                             num_qubits = 64,
                              round_num = number_of_rounds,     # round_num
                              qubit_id = 0,      # not used
-                             field_len = 1,     # num_info
+                             num_info = 1,
                              round_unit = 0     # not used
                              )
         

@@ -69,20 +69,20 @@ class ExprCtrl:
         return data[16:32]
     
     def set_config_data(self,
-                        frontend_id,
-                        frontend_num,
+                        device_id,
+                        num_qubits,
                         round_num,
                         qubit_id,
-                        field_len,
+                        num_info,
                         round_unit):
         word0 = (0xE10002 << 104).to_bytes(16, "big")
         word1 = struct.pack(
             ">6H4x",      # 6個のuint16 + 4バイトパディング
-            frontend_id,  # frontend_id
-            frontend_num, # frontend_num
+            device_id,    # device_id
+            num_qubits,   # num_qubits
             round_num,    # round_num
             qubit_id,     # qubit_id
-            field_len,    # field_len
+            num_info,     # num_info
             round_unit    # round_unit
         )
         message = word0 + word1
@@ -98,11 +98,11 @@ if __name__ == "__main__":
     expr = ExprCtrl(args.ipaddr)
     
     expr.set_mac_address(args.macaddr)
-    expr.set_config_data(frontend_id = 0,   # device_id
-                         frontend_num = 64, # num_qubits
+    expr.set_config_data(device_id = 0,
+                         num_qubits = 64,
                          round_num = 4,     # round_num
                          qubit_id = 0,      # not used
-                         field_len = 1,     # num_info
+                         num_info = 1,
                          round_unit = 0     # not used
                          )
     expr.write_memory(0, int("deadbeef89ABCDEFFEDCBA9876543210", 16))
