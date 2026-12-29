@@ -60,8 +60,11 @@ int main(int argc, char **argv)
     unsigned int device_id = 0xDEADBEEF;
     unsigned int num_qubits = 25;
     unsigned int num_info = 3;
-    // data is ceil(25/8) * 2 = 4 * 2 = 8
-    unsigned char data[8] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef};
+    // data is ceil(25/8) * 3 = 4 * 3 = 12 bytes.
+    // The lower 7 bits of the last byte of each vector are padding and must be 0.
+    unsigned char data[12] = {0x01, 0x23, 0x45, 0x00,
+                              0x89, 0xab, 0xcd, 0x80,
+                              0xfe, 0xdc, 0xba, 0x80};
 
     measurement_frame_t *frame = gen_measurement(step_id, device_id, num_qubits, num_info, data, dest_mac, src_mac);
     print_measurement_frame(frame);
