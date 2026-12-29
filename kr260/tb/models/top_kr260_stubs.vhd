@@ -1,4 +1,5 @@
--- Stubs of all the components instantiated in top_kr260, for tb_top_kr260.
+-- Stubs of all the components instantiated in top_kr260 and top_kr260_mff_eval_latency,
+-- for tb_top_kr260 and tb_top_kr260_mff_eval_latency.
 -- DO NOT add this file to Vivado projects.
 --
 -- GHDL can handle neither the Verilog modules nor the Xilinx/e7UDPIP cores. So the
@@ -100,6 +101,22 @@ package top_kr260_stub_pkg is
     ila_snoop_tick : std_logic_vector(63 downto 0);
     ila_snoop : std_logic_vector(129 downto 0);
     ila_receiver : std_logic_vector(544 downto 0);
+    -- eval_latency_sender (only in top_kr260_mff_eval_latency)
+    eval_reset : std_logic;
+    eval_kick : std_logic;
+    eval_repeat_run : std_logic;
+    eval_gap_value : std_logic_vector(31 downto 0);
+    eval_destination_addr : std_logic_vector(47 downto 0);
+    eval_source_addr : std_logic_vector(47 downto 0);
+    eval_ether_type : std_logic_vector(15 downto 0);
+    eval_mff_version : std_logic_vector(15 downto 0);
+    eval_step_id : std_logic_vector(63 downto 0);
+    eval_device_id : std_logic_vector(31 downto 0);
+    eval_num_qubits : std_logic_vector(31 downto 0);
+    eval_num_info : std_logic_vector(31 downto 0);
+    eval_num_of_bytes : std_logic_vector(31 downto 0);
+    eval_tick_counter : std_logic_vector(63 downto 0);
+    eval_ether_ack : std_logic;
   end record;
 
   signal stim : stim_t := (
@@ -669,4 +686,61 @@ architecture stub of ila_mff_receiver is
 begin
   mon.ila_receiver <= probe0 & probe1 & probe2 & probe3 & probe4 &
                       probe5 & probe6 & probe7 & probe8 & probe9;
+end architecture stub;
+
+----------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.top_kr260_stub_pkg.all;
+
+entity eval_latency_sender is
+    port (
+      clk   : in std_logic;
+      reset : in std_logic;
+
+      kick : in  std_logic;
+      busy : out std_logic;
+      repeat_run : in std_logic;
+      gap_value  : in std_logic_vector(31 downto 0);
+
+      destination_addr : in std_logic_vector(47 downto 0);
+      source_addr      : in std_logic_vector(47 downto 0);
+      ether_type       : in std_logic_vector(15 downto 0);
+      mff_version      : in std_logic_vector(15 downto 0);
+      step_id          : in std_logic_vector(63 downto 0);
+      device_id        : in std_logic_vector(31 downto 0);
+      num_qubits       : in std_logic_vector(31 downto 0);
+      num_info         : in std_logic_vector(31 downto 0);
+
+      num_of_bytes : in std_logic_vector(31 downto 0);
+      tick_counter : in std_logic_vector(63 downto 0);
+
+      ether_out_data : out std_logic_vector(127 downto 0);
+      ether_out_req  : out std_logic;
+      ether_out_en   : out std_logic;
+      ether_out_ack  : in  std_logic
+      );
+end entity eval_latency_sender;
+
+architecture stub of eval_latency_sender is
+begin
+  mon.eval_reset <= reset;
+  mon.eval_kick <= kick;
+  mon.eval_repeat_run <= repeat_run;
+  mon.eval_gap_value <= gap_value;
+  mon.eval_destination_addr <= destination_addr;
+  mon.eval_source_addr <= source_addr;
+  mon.eval_ether_type <= ether_type;
+  mon.eval_mff_version <= mff_version;
+  mon.eval_step_id <= step_id;
+  mon.eval_device_id <= device_id;
+  mon.eval_num_qubits <= num_qubits;
+  mon.eval_num_info <= num_info;
+  mon.eval_num_of_bytes <= num_of_bytes;
+  mon.eval_tick_counter <= tick_counter;
+  mon.eval_ether_ack <= ether_out_ack;
+  busy           <= '0';
+  ether_out_data <= stim.sender_ether_data;
+  ether_out_req  <= stim.sender_ether_req;
+  ether_out_en   <= stim.sender_ether_en;
 end architecture stub;

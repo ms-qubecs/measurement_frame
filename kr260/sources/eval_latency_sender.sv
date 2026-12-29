@@ -7,6 +7,8 @@ module eval_latency_sender
    
    input wire kick,
    output reg busy,
+   input wire repeat_run,
+   input wire [31:0] gap_value,
 
    input wire [47:0] destination_addr,
    input wire [47:0] source_addr,
@@ -47,6 +49,8 @@ module eval_latency_sender
     reg [31:0] num_qubits_r;
     reg [31:0] num_info_r;
 
+    reg [31:0] gap_counter;
+
     always @(posedge clk) begin
 	if (reset == 1) begin
 	    state <= IDLE;
@@ -61,7 +65,8 @@ module eval_latency_sender
 		    busy <= 0;
 		    ether_out_en <= 0;
 		    ether_out_req <= 0;
-		    if(kick == 1 && kick_d == 0) begin
+		    gap_counter <= 0;
+		    if((kick == 1 && kick_d == 0)||(repeat_run==1)) begin
 			busy <= 1;
 			state <= WAIT_ACK;
 			ether_out_req <= 1;
@@ -120,11 +125,16 @@ module eval_latency_sender
 			payload_bytes_r <= payload_bytes_r - 16;
 		    end else begin
 			state <= END_FRAME;
+			gap_counter <= 0;
 		    end
 		end
 		END_FRAME: begin
 		    ether_out_en <= 0;
-		    state <= IDLE;
+		    if(gap_counter >= gap_value) begin
+			state <= IDLE;
+		    end else begin
+			gap_counter <= gap_counter + 1;
+		    end
 		end
 		default: begin
 		    state <= IDLE;
