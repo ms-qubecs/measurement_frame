@@ -1,0 +1,152 @@
+# KR260 Control Packet Format
+
+This document specifies the UDP packets used to configure and control the MFF sender circuit on the KR260.
+
+- Receiver implementation: `kr260/sources/ctrl_upl_parser.sv`
+- Sender implementation: `comm_server/expr_ctrl.py`
+
+## Common specification
+
+| Item | Value |
+|---|---|
+| Protocol | UDP |
+| Destination port | 16384 (0x4000) |
+| Destination IP address | `10.3.0.240` (default value in the RTL) |
+| Payload length | Fixed at 32 bytes (both requests and responses) |
+| Byte order | Big-endian |
+
+The payload consists of two 16-byte words.
+
+| Offset | Size | Description |
+|---:|---:|---|
+| 0 | 3 | Command |
+| 3 | 13 | Command-specific arguments (unused areas are 0) |
+| 16 | 16 | Data (unused areas are 0) |
+
+All offsets and sizes in this document are in bytes. `[a:b]` denotes the range from offset a (inclusive) to offset b (exclusive).
+
+## Commands
+
+| Request | Response | Function |
+|---|---|---|
+| `E00000` | No valid response | Global reset (currently has no practical effect) |
+| `E10000` | `E10010` | Reset the sender |
+| `E10001` | `E10011` | Read/write memory |
+| `E10002` | `E10012` | Set operating parameters |
+| `E10003` | `E10013` | Set the destination MAC address |
+| `E10004` | `E10014` | Start transmission (kick) |
+| `E10005` | `E10015` | Stop the internal counter |
+| `E10006` | `E10016` | Get the internal counter value |
+| Others | `E100FF` | Undefined command |
+
+## Set operating parameters (`E10002`)
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 3 | command | `E1 00 02` |
+| 3 | 13 | reserved | 0 |
+| 16 | 2 | device_id | Device ID in MFF |
+| 18 | 2 | num_qubits | #. of Qubits in MFF |
+| 20 | 2 | round_num | Number of frames sent per kick (nothing is sent if 0) |
+| 22 | 2 | qubit_id | Not used |
+| 24 | 2 | num_info | #. of Information bits in MFF (information bits per qubit) |
+| 26 | 2 | round_unit | Not used |
+| 28 | 4 | reserved | 0 |
+
+In the response, the command is `E10012` and [16:28] contains the configured values.
+
+Example: `device_id=0, num_qubits=64, round_num=4, num_info=1`
+
+```
+Request:  E1 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00
+          00 00 00 40 00 04 00 00 00 01 00 00 00 00 00 00
+Response: E1 00 12 00 00 00 00 00 00 00 00 00 00 00 00 00
+          00 00 00 40 00 04 00 00 00 01 00 00 00 00 00 00
+```
+
+The data part of transmitted frames is always 64 bits, regardless of `num_qubits` and `num_info`. These parameters change only the values in the MFF header.
+
+## Set the destination MAC address (`E10003`)
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 3 | command | `E1 00 03` |
+| 3 | 13 | reserved | 0 |
+| 16 | 6 | target_dest_mac | Destination MAC address of MFF frames |
+| 22 | 10 | reserved | 0 |
+
+In the response, the command is `E10013` and [16:22] contains the configured value.
+
+## Read/write memory (`E10001`)
+
+Reads or writes the values sent in the data part of transmitted frames.
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 3 | command | `E1 00 01` |
+| 3 | 1 | reserved | 0 |
+| 4 | 4 | memory_addr | Word address (only the lower 7 bits are valid, 0-127) |
+| 8 | 4 | write_flag | 1: write, 0: read (only the least significant bit is valid) |
+| 12 | 4 | reserved | 0 |
+| 16 | 8 | data | Write data (0 for reads) |
+| 24 | 8 | unused | Not stored even if written |
+
+In the response, the command is `E10011`, and the address and write_flag are returned at the same positions. [16:32] contains the following:
+
+- Write: [16:32] of the request is returned as is. This includes [24:32], although it is not stored in the memory.
+- Read: [16:24] is the read data. [24:32] is invalid.
+
+Each memory word is 64 bits. Each kick starts from address 0 and sends one word per frame. If `round_num` exceeds 128, the address wraps around to 0.
+
+## Commands without arguments
+
+Set [3:32] of the request to 0.
+
+### Reset the sender (`E10000`)
+
+Initializes the sender state and `step_id`. The operating parameters, destination MAC address, and memory contents are retained.
+
+### Start transmission (`E10004`)
+
+Sends `round_num` MFF frames. The internal counter is also reset to 0 and resumes counting. A kick during transmission is ignored, but a response is still returned and the internal counter is still reset to 0.
+
+### Stop the internal counter (`E10005`)
+
+Stops the internal counter. The value is held until the next kick.
+
+### Get the internal counter value (`E10006`)
+
+[4:12] of the response `E10016` contains the 64-bit counter value (number of clock cycles).
+
+### Global reset (`E00000`)
+
+This command currently has no practical effect because its reset output is not connected in the top module. Do not use it, because it does not return a valid response either.
+
+## Configuration procedure
+
+1. Set the destination MAC address (`E10003`)
+2. Set the operating parameters (`E10002`)
+3. Write the memory (`E10001`), repeating for the required number of words
+4. Start transmission (`E10004`)
+
+Example using `comm_server/expr_ctrl.py` (run in the `comm_server` directory):
+
+```python
+from expr_ctrl import ExprCtrl
+
+expr = ExprCtrl("10.3.0.240")
+expr.set_mac_address("02:00:00:00:00:01")  # change to the MAC address of the receiver
+expr.set_config_data(device_id=0, num_qubits=64, round_num=4,
+                     qubit_id=0, num_info=1, round_unit=0)
+for addr in range(4):
+    # only the upper 64 bits are valid
+    expr.write_memory(addr, 0x0123456789ABCDEF << 64)
+expr.set_kick()
+```
+
+## Parameters not configurable by packets
+
+The following values are set from the Vivado VIO.
+
+- `wait_const`
+- `sender_measure_wait_const`: number of wait cycles that determines the interval between frame generations within the same kick

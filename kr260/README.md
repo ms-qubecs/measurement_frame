@@ -7,7 +7,7 @@
 ## Build
 
 ```
-$ ruby create_prj_kr260.rb
-$ vivado -mode batch -source ./create_prj_kr260.tcl
+$ ruby create_prj.rb
+$ vivado -mode batch -source ./create_prj.tcl
 ```
 

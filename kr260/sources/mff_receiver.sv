@@ -1,6 +1,6 @@
 `default_nettype none
 
-module mff_receiver#(parameter MFF_HEADER_TYPE=16'h3434)
+module mff_receiver#(parameter MFF_ETHER_TYPE=16'h3434)
   (
    input wire clk,
    input wire reset,
@@ -16,8 +16,8 @@ module mff_receiver#(parameter MFF_HEADER_TYPE=16'h3434)
    output reg [15:0] mff_version,
    output reg [63:0] mff_step_id,
    output reg [31:0] mff_device_id,
-   output reg [31:0] mff_num_of_qubits,
-   output reg [31:0] mff_num_of_info,
+   output reg [31:0] mff_num_qubits,
+   output reg [31:0] mff_num_info,
    output reg [255:0] mff_payload
    );
 
@@ -57,8 +57,8 @@ module mff_receiver#(parameter MFF_HEADER_TYPE=16'h3434)
 		DATA1: begin
 		    state <= DATA2;
 		    mff_device_id[15:0]  <= ether_in_data[127:112]; // 16
-		    mff_num_of_qubits    <= ether_in_data[111:80];  // 32
-		    mff_num_of_info      <= ether_in_data[79:48];   // 32
+		    mff_num_qubits       <= ether_in_data[111:80];  // 32
+		    mff_num_info         <= ether_in_data[79:48];   // 32
 		    mff_payload[255:208] <= ether_in_data[47:0];    // 48
 		    mff_valid <= 1'b0;
 		end
@@ -76,7 +76,7 @@ module mff_receiver#(parameter MFF_HEADER_TYPE=16'h3434)
 		    mff_valid <= 0;
 		    if(ether_in_en == 0) begin // wait for end of frame
 			state <= IDLE;
-			if(ether_type == MFF_HEADER_TYPE) begin
+			if(ether_type == MFF_ETHER_TYPE) begin
 			    mff_valid <= 1'b1; // assert
 			end
 		    end

@@ -16,7 +16,7 @@ module tb_ctrl_upl_parser;
     wire [127:0] memory_dout;
     wire memory_we;
     logic [127:0] memory_din = 0;
-    wire [15:0] frontend_id, frontend_num, round_num, qubit_id, field_len, round_unit;
+    wire [15:0] device_id, num_qubits, round_num, qubit_id, num_info, round_unit;
     wire [47:0] target_dest_mac;
 
     ctrl_upl_parser dut
@@ -30,8 +30,8 @@ module tb_ctrl_upl_parser;
        .dummy_sender_reset(dummy_sender_reset), .dummy_sender_kick(dummy_sender_kick),
        .memory_addr(memory_addr), .memory_dout(memory_dout), .memory_we(memory_we),
        .memory_din(memory_din),
-       .frontend_id(frontend_id), .frontend_num(frontend_num), .round_num(round_num),
-       .qubit_id(qubit_id), .field_len(field_len), .round_unit(round_unit),
+       .device_id(device_id), .num_qubits(num_qubits), .round_num(round_num),
+       .qubit_id(qubit_id), .num_info(num_info), .round_unit(round_unit),
        .target_dest_mac(target_dest_mac)
        );
 
@@ -108,7 +108,7 @@ module tb_ctrl_upl_parser;
 	repeat(5) @(posedge clk);
 	reset <= 0;
 	repeat(3) @(posedge clk);
-	check_eq("config after reset", {frontend_id, frontend_num, round_num, qubit_id, field_len, round_unit}, 0);
+	check_eq("config after reset", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit}, 0);
 	check_eq("mac after reset", target_dest_mac, 0);
 	check_eq("ready after reset", UPLIn_Ack, 1);
 
@@ -134,7 +134,7 @@ module tb_ctrl_upl_parser;
 
 	    run("SET_CONFIG", {24'hE10002, 104'h0}, CONFIG ^ (128'(i + 1) << 32),
 		{24'hE10012, 104'h0}, {CONFIG[127:32] ^ 96'(i + 1), 32'h0});
-	    check_eq("config", {frontend_id, frontend_num, round_num, qubit_id, field_len, round_unit},
+	    check_eq("config", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
 		     CONFIG[127:32] ^ 96'(i + 1));
 
 	    run("SET_MAC", {24'hE10003, 104'h0}, {48'hA0B0C0D0E0F0, 80'hFFFF},
@@ -148,7 +148,7 @@ module tb_ctrl_upl_parser;
 	    run("UNKNOWN", {24'hABCDEF, 104'h0}, 0, {24'hE100FF, 104'h0}, 0);
 
 	    // unrelated commands do not have side effects
-	    check_eq("config kept", {frontend_id, frontend_num, round_num, qubit_id, field_len, round_unit},
+	    check_eq("config kept", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
 		     CONFIG[127:32] ^ 96'(i + 1));
 	    check_eq("mac kept", target_dest_mac, 48'hA0B0C0D0E0F0);
 	    check_eq("kick once", num_kick, 1);
@@ -197,7 +197,7 @@ module tb_ctrl_upl_parser;
 	repeat(3) @(posedge clk);
 	reset <= 0;
 	repeat(3) @(posedge clk);
-	check_eq("config cleared", {frontend_id, frontend_num, round_num, qubit_id, field_len, round_unit}, 0);
+	check_eq("config cleared", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit}, 0);
 	check_eq("mac cleared", target_dest_mac, 0);
 
 	finish_test("tb_ctrl_upl_parser");

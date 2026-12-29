@@ -560,8 +560,8 @@ entity mff_receiver is
       mff_version       : out std_logic_vector(15 downto 0);
       mff_step_id       : out std_logic_vector(63 downto 0);
       mff_device_id     : out std_logic_vector(31 downto 0);
-      mff_num_of_qubits : out std_logic_vector(31 downto 0);
-      mff_num_of_info   : out std_logic_vector(31 downto 0);
+      mff_num_qubits : out std_logic_vector(31 downto 0);
+      mff_num_info   : out std_logic_vector(31 downto 0);
       mff_payload       : out std_logic_vector(255 downto 0)
       );
 end entity mff_receiver;
@@ -579,8 +579,8 @@ begin
   mff_version       <= RECV_VERSION;
   mff_step_id       <= RECV_STEP_ID;
   mff_device_id     <= RECV_DEVICE_ID;
-  mff_num_of_qubits <= RECV_NUM_QUBITS;
-  mff_num_of_info   <= RECV_NUM_INFO;
+  mff_num_qubits <= RECV_NUM_QUBITS;
+  mff_num_info   <= RECV_NUM_INFO;
   mff_payload       <= RECV_PAYLOAD;
 end architecture stub;
 

@@ -89,7 +89,7 @@ Given:
 - `#. of Information bits = 3`
 
 Each information bit field is encoded as a 49-bit vector and occupies `ceil(49 / 8) = 7` bytes.
-The payload therefore occupies `3 * 74  =21` bytes.
+The payload therefore occupies `3 * 7 = 21` bytes.
 
 ```
 +--------------------+--------------------+--------------------+

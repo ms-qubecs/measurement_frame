@@ -157,7 +157,7 @@ module config_memory_wrapper(
 				   .clka(clk),    // input wire clka
 				   .ena(1),      // input wire ena
 				   .wea(0),      // input wire [0 : 0] wea
-				   .addra(addra),  // input wire [3 : 0] addra
+				   .addra(addra),  // input wire [9 : 0] addra
 				   .dina(0),    // input wire [31 : 0] dina
 				   .douta(douta)  // output wire [31 : 0] douta
 				   );

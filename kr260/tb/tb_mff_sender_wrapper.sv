@@ -110,8 +110,8 @@ module tb_mff_sender_wrapper;
 	command("SENDER_KICK", {24'hE10004, 104'h0}, 0, 24'hE10014);
 	check_frames(0, 0, 0);
 
-	// {frontend_id = device ID, frontend_num = #. of qubits, round_num, qubit_id,
-	//  field_len = #. of info bits, round_unit, 32'h0}
+	// {device_id = device ID, num_qubits = #. of qubits, round_num, qubit_id,
+	//  num_info = #. of info bits, round_unit, 32'h0}
 	command("SET_CONFIG", {24'hE10002, 104'h0},
 		{16'h00A1, 16'd49, 16'd16, 16'hBBBB, 16'd1, 16'hCCCC, 32'h0}, 24'hE10012);
 	command("SET_MAC", {24'hE10003, 104'h0}, {DEST_MAC, 80'h0}, 24'hE10013);

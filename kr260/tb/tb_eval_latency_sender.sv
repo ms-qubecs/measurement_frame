@@ -11,7 +11,7 @@ module tb_eval_latency_sender;
     logic [47:0] destination_addr = 0, source_addr = 0;
     logic [15:0] ether_type = 0, mff_version = 0;
     logic [63:0] step_id = 0;
-    logic [31:0] device_id = 0, num_qubits = 0, num_info_bits = 0;
+    logic [31:0] device_id = 0, num_qubits = 0, num_info = 0;
     logic [31:0] num_of_bytes = 0;
     logic [63:0] tick_counter = 64'h1122_3344_5566_7700;
     always @(posedge clk) tick_counter <= tick_counter + 1;
@@ -25,7 +25,7 @@ module tb_eval_latency_sender;
        .clk(clk), .reset(reset), .kick(kick), .busy(busy),
        .destination_addr(destination_addr), .source_addr(source_addr),
        .ether_type(ether_type), .mff_version(mff_version), .step_id(step_id),
-       .device_id(device_id), .num_qubits(num_qubits), .num_info_bits(num_info_bits),
+       .device_id(device_id), .num_qubits(num_qubits), .num_info(num_info),
        .num_of_bytes(num_of_bytes), .tick_counter(tick_counter),
        .ether_out_data(ether_out_data), .ether_out_req(ether_out_req),
        .ether_out_en(ether_out_en), .ether_out_ack(ether_out_ack)
@@ -46,7 +46,7 @@ module tb_eval_latency_sender;
 	step_id          <= {tag, 56'h21_2223_2425_2627};
 	device_id        <= {tag, 24'h31_3233};
 	num_qubits       <= {tag, 24'h41_4243};
-	num_info_bits    <= {tag, 24'h51_5253};
+	num_info    <= {tag, 24'h51_5253};
     endtask
 
     task wait_idle;

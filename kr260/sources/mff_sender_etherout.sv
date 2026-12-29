@@ -40,6 +40,20 @@ module mff_sender_etherout
     wire ether_frame_empty;
     reg [351:0] ether_frame_dout_r;
 
+    // fields of ether_frame_dout_r
+    wire [47:0] dest_mac;
+    wire [47:0] src_mac;
+    wire [15:0] ether_type;
+    wire [15:0] version;
+    wire [63:0] step_id;
+    wire [31:0] device_id;
+    wire [31:0] num_qubits;
+    wire [31:0] num_info;
+    wire [63:0] payload;
+
+    assign {dest_mac, src_mac, ether_type, version, step_id,
+	    device_id, num_qubits, num_info, payload} = ether_frame_dout_r;
+
     always @(posedge clk) begin
 	if (reset == 1) begin
 	    state <= IDLE;
@@ -71,36 +85,26 @@ module mff_sender_etherout
 			ether_frame_rd <= 1;
 			ether_out_req <= 0;
 			ether_out_en <= 1;
-			ether_out_data[127:80] <= 48'd64; // (- 127 80)47, (- 127 80)47, frame length
-			ether_out_data[79:32]  <= ether_frame_dout_r[351:304]; // (- 79 32)47, (- 351 304)47, dst_mac
-			ether_out_data[31:0]   <= ether_frame_dout_r[303:272]; // (- 31 0)31, (- 303 272)31, src_mac[47:16]
+			ether_out_data <= {48'd64, dest_mac, src_mac[47:16]}; // 48'd64: frame length
 		    end
 		end
 		DATA1: begin  // 128bit=16B
 		    state <= DATA2;
 		    ether_frame_rd <= 0;
 		    ether_out_en <= 1;
-		    ether_out_data[127:112] <= ether_frame_dout_r[271:256]; // (- 127 112)15, (- 271 256)15, src_mac[15:0]
-		    ether_out_data[111:96]  <= ether_frame_dout_r[255:240]; // (- 111 96)15, (- 255 240)15, type[15:0]
-		    ether_out_data[95:80]   <= ether_frame_dout_r[239:224]; // (- 95 80)15, (- 239 224)15, version[15:0]
-		    ether_out_data[79:16]   <= ether_frame_dout_r[223:160]; // (- 79 16)63, (- 223 160)63, step_id[63:0]
-		    ether_out_data[15:0]    <= ether_frame_dout_r[159:144]; // (- 15 0)15, (- 159 144)15, qubit_id[15:0]
+		    ether_out_data <= {src_mac[15:0], ether_type, version, step_id, device_id[31:16]};
 		end
 		DATA2: begin  // 128bit=16B
 		    state <= DATA3;
 		    ether_frame_rd <= 0;
 		    ether_out_en <= 1;
-		    ether_out_data[127:112] <= ether_frame_dout_r[143:128]; // (- 127 112)15, (- 143 128)15, field_len[15:0]
-		    ether_out_data[111:48]  <= ether_frame_dout_r[127:64];  // (- 111 48)63, (- 127 64)63, x[63:0]
-		    ether_out_data[47:0]    <= ether_frame_dout_r[63:16];   // (- 47 0)47, (- 63 16)47, z[63:16]
+		    ether_out_data <= {device_id[15:0], num_qubits, num_info, payload[63:16]};
 		end
 		DATA3: begin  // 128bit=16B
 		    state <= DATA4;
 		    ether_frame_rd <= 0;
 		    ether_out_en <= 1;
-		    ether_out_data[127:112] <= ether_frame_dout_r[15:0]; // (- 127 112)15, (- 15 0)15, z[15:0]
-		    ether_out_data[111:48]  <= tick_counter[63:0];
-		    ether_out_data[47:0]    <= 0;
+		    ether_out_data <= {payload[15:0], tick_counter, 48'd0};
 		end
 		DATA4: begin  // 128bit=16B
 		    state <= END_FRAME;
@@ -157,6 +161,6 @@ module mff_sender_etherout
        .probe6({wait_counter, wait_const}) // 32
        );
 
-endmodule // dummy_sender_etherout
+endmodule // mff_sender_etherout
 
 `default_nettype wire

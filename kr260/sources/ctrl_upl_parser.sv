@@ -25,11 +25,11 @@ module ctrl_upl_parser
    output reg memory_we,
    input wire [127:0] memory_din,
    
-   output reg [15:0] frontend_id,
-   output reg [15:0] frontend_num,
+   output reg [15:0] device_id,
+   output reg [15:0] num_qubits,
    output reg [15:0] round_num,
    output reg [15:0] qubit_id,
-   output reg [15:0] field_len,
+   output reg [15:0] num_info,
    output reg [15:0] round_unit,
 
    output reg [47:0] target_dest_mac
@@ -56,8 +56,8 @@ module ctrl_upl_parser
 		     CTRL_SET_CONFIG,
 		     CTRL_SET_MAC,
 		     CTRL_SENDER_KICK,
-		     CTRL_STOP_TIMER,
-		     CTRL_GET_RESULT
+		     CTRL_STOP_COUNTER,
+		     CTRL_GET_COUNTER
 		     } ctrl_mode;
 
     logic [63:0] internal_counter;
@@ -97,11 +97,11 @@ module ctrl_upl_parser
 
 	    ctrl_mode <= CTRL_NONE;
 
-	    frontend_id <= 0;
-	    frontend_num <= 0;
+	    device_id <= 0;
+	    num_qubits <= 0;
 	    round_num <= 0;
 	    qubit_id <= 0;
-	    field_len <= 0;
+	    num_info <= 0;
 	    round_unit <= 0;
 
 	    target_dest_mac <= 0;
@@ -164,12 +164,12 @@ module ctrl_upl_parser
 			stop_internal_counter <= 0; // deassert stopping internal counter before sending packet
 			ctrl_mode <= CTRL_SENDER_KICK;
 			state <= RECV_DATA1;
-		    end else if(UPLIn_Data[127:104] == 24'hE10005) begin // stop timer
+		    end else if(UPLIn_Data[127:104] == 24'hE10005) begin // stop internal counter
 			stop_internal_counter <= 1; // assert stopping internal counter until next dummy sender kick
-			ctrl_mode <= CTRL_STOP_TIMER;
+			ctrl_mode <= CTRL_STOP_COUNTER;
 			state <= RECV_DATA1;
-		    end else if(UPLIn_Data[127:104] == 24'hE10006) begin // get result
-			ctrl_mode <= CTRL_GET_RESULT;
+		    end else if(UPLIn_Data[127:104] == 24'hE10006) begin // get internal counter value
+			ctrl_mode <= CTRL_GET_COUNTER;
 			state <= RECV_DATA1;
 		    end else begin
 			ctrl_mode <= CTRL_NONE;
@@ -185,11 +185,11 @@ module ctrl_upl_parser
 			memory_we <= 0;
 		    end
 		    if(ctrl_mode == CTRL_SET_CONFIG) begin
-			frontend_id <= UPLIn_Data[127:112];
-			frontend_num <= UPLIn_Data[111:96];
+			device_id <= UPLIn_Data[127:112];
+			num_qubits <= UPLIn_Data[111:96];
 			round_num <= UPLIn_Data[95:80];
 			qubit_id <= UPLIn_Data[79:64];
-			field_len <= UPLIn_Data[63:48];
+			num_info <= UPLIn_Data[63:48];
 			round_unit <= UPLIn_Data[47:32];
 		    end
 		    if(ctrl_mode == CTRL_SET_MAC) begin
@@ -243,10 +243,10 @@ module ctrl_upl_parser
 		    end else if(ctrl_mode == CTRL_SENDER_KICK) begin
 			UPLOut_Data[127:104] <= 24'hE10014;
 			UPLOut_Data[103:0] <= 0;
-		    end else if(ctrl_mode == CTRL_STOP_TIMER) begin
+		    end else if(ctrl_mode == CTRL_STOP_COUNTER) begin
 			UPLOut_Data[127:104] <= 24'hE10015;
 			UPLOut_Data[103:0] <= 0;
-		    end else if(ctrl_mode == CTRL_GET_RESULT) begin
+		    end else if(ctrl_mode == CTRL_GET_COUNTER) begin
 			UPLOut_Data[127:104] <= 24'hE10016;
 			UPLOut_Data[103:96] <= 0;
 			UPLOut_Data[95:32] <= internal_counter;
@@ -266,11 +266,11 @@ module ctrl_upl_parser
 		    end else if(ctrl_mode == CTRL_MEM_READ) begin
 			UPLOut_Data <= memory_din;
 		    end else if(ctrl_mode == CTRL_SET_CONFIG) begin
-			UPLOut_Data[127:112] <= frontend_id;
-			UPLOut_Data[111:96] <= frontend_num;
+			UPLOut_Data[127:112] <= device_id;
+			UPLOut_Data[111:96] <= num_qubits;
 			UPLOut_Data[95:80] <= round_num;
 			UPLOut_Data[79:64] <= qubit_id;
-			UPLOut_Data[63:48] <= field_len;
+			UPLOut_Data[63:48] <= num_info;
 			UPLOut_Data[47:32] <= round_unit;
 			UPLOut_Data[31:0] <= 0;
 		    end else if(ctrl_mode == CTRL_SET_MAC) begin
@@ -278,9 +278,9 @@ module ctrl_upl_parser
 			UPLOut_Data[79:0] <= 0;
 		    end else if(ctrl_mode == CTRL_SENDER_KICK) begin
 			UPLOut_Data <= 0;
-		    end else if(ctrl_mode == CTRL_STOP_TIMER) begin
+		    end else if(ctrl_mode == CTRL_STOP_COUNTER) begin
 			UPLOut_Data <= 0;
-		    end else if(ctrl_mode == CTRL_GET_RESULT) begin
+		    end else if(ctrl_mode == CTRL_GET_COUNTER) begin
 			UPLOut_Data <= 0;
 		    end else begin
 			UPLOut_Data <= 0;

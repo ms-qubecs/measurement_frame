@@ -109,8 +109,8 @@ architecture RTL of top_kr260 is
   component e7udpip10G_independent_clk_with_user_ether_tx
     port (
       -- Xilinx 10G PCS/PMAモジュールと、XGMIIインターフェースで接続する
-      xgmii_rx_clk : in  std_logic;     -- 15625MHz
-      xgmii_tx_clk : in  std_logic;     -- 15625MHz
+      xgmii_rx_clk : in  std_logic;     -- 156.25MHz
+      xgmii_tx_clk : in  std_logic;     -- 156.25MHz
       xgmii_txd    : out std_logic_vector(63 downto 0);
       xgmii_txc    : out std_logic_vector(7 downto 0);
       xgmii_rxd    : in  std_logic_vector(63 downto 0);
@@ -331,8 +331,8 @@ architecture RTL of top_kr260 is
       mff_version       : out std_logic_vector(15 downto 0);
       mff_step_id       : out std_logic_vector(63 downto 0);
       mff_device_id     : out std_logic_vector(31 downto 0);
-      mff_num_of_qubits : out std_logic_vector(31 downto 0);
-      mff_num_of_info   : out std_logic_vector(31 downto 0);
+      mff_num_qubits    : out std_logic_vector(31 downto 0);
+      mff_num_info      : out std_logic_vector(31 downto 0);
       mff_payload       : out std_logic_vector(255 downto 0)
       );
   end component mff_receiver;
@@ -525,8 +525,8 @@ architecture RTL of top_kr260 is
   signal mff_version             : std_logic_vector(15 downto 0);
   signal mff_step_id             : std_logic_vector(63 downto 0);
   signal mff_device_id           : std_logic_vector(31 downto 0);
-  signal mff_num_of_qubits       : std_logic_vector(31 downto 0);
-  signal mff_num_of_info         : std_logic_vector(31 downto 0);
+  signal mff_num_qubits          : std_logic_vector(31 downto 0);
+  signal mff_num_info            : std_logic_vector(31 downto 0);
   signal mff_payload             : std_logic_vector(255 downto 0);
 
 begin
@@ -918,8 +918,8 @@ begin
     mff_version       => mff_version,
     mff_step_id       => mff_step_id,
     mff_device_id     => mff_device_id,
-    mff_num_of_qubits => mff_num_of_qubits,
-    mff_num_of_info   => mff_num_of_info,
+    mff_num_qubits    => mff_num_qubits,
+    mff_num_info      => mff_num_info,
     mff_payload       => mff_payload
     );
 
@@ -932,8 +932,8 @@ begin
       probe4    => mff_version,
       probe5    => mff_step_id,
       probe6    => mff_device_id,
-      probe7    => mff_num_of_qubits,
-      probe8    => mff_num_of_info,
+      probe7    => mff_num_qubits,
+      probe8    => mff_num_info,
       probe9    => mff_payload
       );
 

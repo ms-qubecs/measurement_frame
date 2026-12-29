@@ -13,7 +13,7 @@ module tb_mff_receiver;
     wire [47:0] dest_mac, src_mac;
     wire [15:0] ether_type, mff_version;
     wire [63:0] mff_step_id;
-    wire [31:0] mff_device_id, mff_num_of_qubits, mff_num_of_info;
+    wire [31:0] mff_device_id, mff_num_qubits, mff_num_info;
     wire [255:0] mff_payload;
 
     mff_receiver dut
@@ -23,20 +23,20 @@ module tb_mff_receiver;
        .mff_valid(mff_valid),
        .dest_mac(dest_mac), .src_mac(src_mac), .ether_type(ether_type),
        .mff_version(mff_version), .mff_step_id(mff_step_id), .mff_device_id(mff_device_id),
-       .mff_num_of_qubits(mff_num_of_qubits), .mff_num_of_info(mff_num_of_info),
+       .mff_num_qubits(mff_num_qubits), .mff_num_info(mff_num_info),
        .mff_payload(mff_payload)
        );
 
     // the same input with a different EtherType parameter
     wire mff_valid_alt;
-    mff_receiver#(.MFF_HEADER_TYPE(16'h88B5)) dut_alt
+    mff_receiver#(.MFF_ETHER_TYPE(16'h88B5)) dut_alt
       (
        .clk(clk), .reset(reset),
        .ether_in_req(ether_in_req), .ether_in_en(ether_in_en), .ether_in_data(ether_in_data),
        .mff_valid(mff_valid_alt),
        .dest_mac(), .src_mac(), .ether_type(),
        .mff_version(), .mff_step_id(), .mff_device_id(),
-       .mff_num_of_qubits(), .mff_num_of_info(), .mff_payload()
+       .mff_num_qubits(), .mff_num_info(), .mff_payload()
        );
 
     integer num_valid = 0;
@@ -46,7 +46,7 @@ module tb_mff_receiver;
 	if(mff_valid === 1) begin
 	    num_valid <= num_valid + 1;
 	    captured <= {dest_mac, src_mac, ether_type, mff_version, mff_step_id,
-			 mff_device_id, mff_num_of_qubits, mff_num_of_info, mff_payload};
+			 mff_device_id, mff_num_qubits, mff_num_info, mff_payload};
 	end
 	if(mff_valid_alt === 1) num_valid_alt <= num_valid_alt + 1;
     end
@@ -121,7 +121,7 @@ module tb_mff_receiver;
 	send_frame(make_frame(16'h88B5, 1, PAYLOAD0), 5);
 	repeat(5) @(posedge clk);
 	check_eq("ignore EtherType of alt", num_valid, 0);
-	check_eq("MFF_HEADER_TYPE parameter", num_valid_alt, 1);
+	check_eq("MFF_ETHER_TYPE parameter", num_valid_alt, 1);
 
 	// back-to-back frames with a 1-cycle gap
 	for(i = 0; i < 10; i = i + 1) begin

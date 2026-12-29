@@ -36,11 +36,11 @@ module mff_sender_wrapper
     wire [127:0] ctrl_upl_memory_dout;
     wire ctrl_upl_memory_we;
     wire [127:0] ctrl_upl_memory_din;
-    wire [15:0] ctrl_upl_frontend_id;
-    wire [15:0] ctrl_upl_frontend_num;
+    wire [15:0] ctrl_upl_device_id;
+    wire [15:0] ctrl_upl_num_qubits;
     wire [15:0] ctrl_upl_round_num;
     wire [15:0] ctrl_upl_qubit_id;
-    wire [15:0] ctrl_upl_field_len;
+    wire [15:0] ctrl_upl_num_info;
     wire [15:0] ctrl_upl_round_unit;
     wire [47:0] ctrl_upl_target_dest_mac;
 
@@ -68,11 +68,11 @@ module mff_sender_wrapper
 				       .memory_we  (ctrl_upl_memory_we),
 				       .memory_din (ctrl_upl_memory_din),
 
-				       .frontend_id (ctrl_upl_frontend_id),
-				       .frontend_num(ctrl_upl_frontend_num),
+				       .device_id   (ctrl_upl_device_id),
+				       .num_qubits  (ctrl_upl_num_qubits),
 				       .round_num   (ctrl_upl_round_num),
 				       .qubit_id    (ctrl_upl_qubit_id),
-				       .field_len   (ctrl_upl_field_len),
+				       .num_info    (ctrl_upl_num_info),
 				       .round_unit  (ctrl_upl_round_unit),
 
 				       .target_dest_mac(ctrl_upl_target_dest_mac)
@@ -94,9 +94,9 @@ module mff_sender_wrapper
 			    .mff_sender_mem_rdata(ctrl_upl_memory_din[127:64]),
 
 			    .mff_sender_dest_mac(ctrl_upl_target_dest_mac),
-			    .mff_sender_device_id(ctrl_upl_frontend_id),
-			    .mff_sender_num_qubits(ctrl_upl_frontend_num),
-			    .mff_sender_num_info(ctrl_upl_field_len),
+			    .mff_sender_device_id(ctrl_upl_device_id),
+			    .mff_sender_num_qubits(ctrl_upl_num_qubits),
+			    .mff_sender_num_info(ctrl_upl_num_info),
 			    .mff_sender_round_num(ctrl_upl_round_num),
 
 			    .mff_sender_kick(ctrl_upl_mff_sender_kick),
@@ -122,11 +122,11 @@ module mff_sender_wrapper
 							.probe4(ctrl_upl_memory_dout), // 128
 							.probe5(ctrl_upl_memory_we), // 1
 							.probe6(ctrl_upl_memory_din), // 128
-							.probe7(ctrl_upl_frontend_id), // 16
-							.probe8(ctrl_upl_frontend_num), // 16
+							.probe7(ctrl_upl_device_id), // 16
+							.probe8(ctrl_upl_num_qubits), // 16
 							.probe9(ctrl_upl_round_num), // 16
 							.probe10(ctrl_upl_qubit_id), // 16
-							.probe11(ctrl_upl_field_len), // 16
+							.probe11(ctrl_upl_num_info), // 16
 							.probe12(ctrl_upl_round_unit), // 16
 							.probe13(ctrl_upl_target_dest_mac) // 48
 							);
