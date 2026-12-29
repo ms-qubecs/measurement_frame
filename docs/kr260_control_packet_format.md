@@ -110,6 +110,8 @@ Initializes the sender state and `step_id`. The operating parameters, destinatio
 
 Sends `round_num` MFF frames. The internal counter is also reset to 0 and resumes counting. A kick during transmission is ignored, but a response is still returned and the internal counter is still reset to 0.
 
+The internal counter is held at 0 until the response `E10014` has been sent, and starts counting after that, not when the kick is received. The transmission of frames does not wait for the response. Therefore, the counter value is smaller than the time from the kick, by the time taken to send the response.
+
 ### Stop the internal counter (`E10005`)
 
 Stops the internal counter. The value is held until the next kick.
@@ -143,6 +145,12 @@ for addr in range(4):
     expr.write_memory(addr, 0x0123456789ABCDEF << 64)
 expr.set_kick()
 ```
+
+## Latency evaluation design
+
+In `top_kr260_mff_eval_latency`, only `E10003` affects the transmitted frames. It must be set first, because nothing is sent while the destination MAC address is 0.
+
+The other commands return the responses described above, but have no effect on the frames: transmission is started from the Vivado VIO, not by `E10004`. The memory is not implemented, and reads by `E10001` return 0. The internal counter works, but `E10004` resets it without sending frames.
 
 ## Parameters not configurable by packets
 

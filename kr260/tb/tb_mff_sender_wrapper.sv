@@ -59,6 +59,8 @@ module tb_mff_sender_wrapper;
     task command(input string name, input [127:0] data0, input [127:0] data1, input [23:0] exp_opcode);
 	host.command(data0, data1, ok);
 	check_eq({name, ": replied"}, ok, 1);
+	check_eq({name, ": reply beats"}, host.reply_beats, 3);
+	check_eq({name, ": reply header"}, host.reply[0], host.REPLY_HEADER);
 	check_eq({name, ": opcode"}, host.reply[1][127:104], exp_opcode);
     endtask
 

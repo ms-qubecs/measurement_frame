@@ -41,6 +41,7 @@ $(BUILD):
 	mkdir -p $@
 
 $(SV_TBS): | $(BUILD)
+	@rm -f $(BUILD)/$@.log
 	@$(IVERILOG) -g2012 -I. $(if $(DUMP),'-DDUMP="$(BUILD)/$@.vcd"') -s $@ -o $(BUILD)/$@.vvp $@.sv $(LIB_SRCS)
 	@$(VVP) -N $(BUILD)/$@.vvp > $(BUILD)/$@.log 2>&1; \
 	status=$$?; \
@@ -48,6 +49,7 @@ $(SV_TBS): | $(BUILD)
 	[ $$status -eq 0 ] && grep -q '^TB_PASS' $(BUILD)/$@.log
 
 $(VHDL_TBS): | $(BUILD)
+	@rm -f $(BUILD)/$@.log
 	@mkdir -p $(BUILD)/$@.work
 	@$(GHDL) -a --std=08 --workdir=$(BUILD)/$@.work models/top_kr260_stubs.vhd $(DUT_$@) $@.vhd
 	@$(GHDL) -e --std=08 --workdir=$(BUILD)/$@.work -o $(BUILD)/$@ $@

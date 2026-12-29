@@ -42,11 +42,14 @@ module tb_mff_receiver;
     integer num_valid = 0;
     integer num_valid_alt = 0;
     logic [543:0] captured; // fields at mff_valid
+    logic [543:0] captured_log [0:15]; // indexed by num_valid
     always @(posedge clk) begin
 	if(mff_valid === 1) begin
 	    num_valid <= num_valid + 1;
 	    captured <= {dest_mac, src_mac, ether_type, mff_version, mff_step_id,
 			 mff_device_id, mff_num_qubits, mff_num_info, mff_payload};
+	    captured_log[num_valid] <= {dest_mac, src_mac, ether_type, mff_version, mff_step_id,
+					mff_device_id, mff_num_qubits, mff_num_info, mff_payload};
 	end
 	if(mff_valid_alt === 1) num_valid_alt <= num_valid_alt + 1;
     end
@@ -54,9 +57,15 @@ module tb_mff_receiver;
     // e7UDPIP format: {length(48bit), Ethernet frame}. The tail is padded with 0xEE.
     // header = 288bit, payload = 256bit
     task send_frame(input [543:0] frame, input integer num_beats);
+	send_beats(frame, num_beats, num_beats);
+	@(posedge clk); // minimum gap = 1 cycle
+    endtask
+
+    // Send only the first beats of a frame which has num_beats beats, and deassert en
+    task send_beats(input [543:0] frame, input integer num_beats, input integer beats_to_send);
 	logic [127:0] beat;
 	integer i;
-	for(i = 0; i < num_beats; i = i + 1) begin
+	for(i = 0; i < beats_to_send; i = i + 1) begin
 	    case(i)
 		0: beat = {48'(num_beats*16 - 6), frame[543:464]};
 		1: beat = frame[463:336];
@@ -71,7 +80,6 @@ module tb_mff_receiver;
 	end
 	ether_in_en <= 0;
 	ether_in_data <= {16{8'hDD}};
-	@(posedge clk); // minimum gap = 1 cycle
     endtask
 
     function automatic [543:0] make_frame(input [15:0] etype, input [63:0] step, input [255:0] payload);
@@ -130,24 +138,26 @@ module tb_mff_receiver;
 	end
 	repeat(5) @(posedge clk);
 	check_eq("back-to-back", num_valid, 10);
-	check_captured("last of back-to-back", frame);
+	for(i = 0; i < 10; i = i + 1) begin
+	    captured = captured_log[i];
+	    check_captured("back-to-back", make_frame(16'h3434, 1000 + i, PAYLOAD1 ^ i));
+	end
 
-	// reset during a frame aborts it
-	num_valid = 0;
-	ether_in_en <= 1;
-	ether_in_data <= frame[543:416];
-	repeat(3) @(posedge clk);
-	reset <= 1;
-	ether_in_en <= 0;
-	repeat(3) @(posedge clk);
-	reset <= 0;
-	repeat(5) @(posedge clk);
-	check_eq("aborted by reset", num_valid, 0);
-	frame = make_frame(16'h3434, 64'hFFFF_FFFF_FFFF_FFFF, PAYLOAD0);
-	send_frame(frame, 5);
-	repeat(5) @(posedge clk);
-	check_eq("valid after reset", num_valid, 1);
-	check_captured("after reset", frame);
+	// reset after each beat of a valid frame aborts it, and the next frame is received
+	for(i = 1; i <= 5; i = i + 1) begin
+	    num_valid = 0;
+	    send_beats(make_frame(16'h3434, 2000 + i, PAYLOAD1), 5, i);
+	    reset <= 1;
+	    repeat(3) @(posedge clk);
+	    reset <= 0;
+	    repeat(10) @(posedge clk);
+	    check_eq("aborted by reset", num_valid, 0);
+	    frame = make_frame(16'h3434, 64'hFFFF_FFFF_FFFF_FF00 + i, PAYLOAD0);
+	    send_frame(frame, 5);
+	    repeat(5) @(posedge clk);
+	    check_eq("valid after reset", num_valid, 1);
+	    check_captured("after reset", frame);
+	end
 
 	finish_test("tb_mff_receiver");
     end

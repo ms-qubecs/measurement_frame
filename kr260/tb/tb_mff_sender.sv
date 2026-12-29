@@ -96,7 +96,17 @@ module tb_mff_sender;
 	end
     endtask
 
-    integer i, f;
+    // when each round is generated
+    integer num_gen = 0;
+    integer gen_cycle [0:255];
+    always @(posedge clk) begin
+	if(dut.ether_frame_we === 1) begin
+	    if(num_gen < 256) gen_cycle[num_gen] <= cycle;
+	    num_gen <= num_gen + 1;
+	end
+    end
+
+    integer i, f, k, w;
 
     initial begin
 	repeat(5) @(posedge clk);
@@ -128,13 +138,32 @@ module tb_mff_sender;
 	wait_const <= 10;
 	run(4, 136);
 
-	// interval of rounds = sender_measure_wait_const + 5 cycles
+	// interval of rounds = sender_measure_wait_const + 5 cycles.
+	// Transmission is slower than generation if the constant is small, so check the
+	// time when frames are written to the FIFO. It is also seen at the output if large.
 	wait_const <= 0;
+	for(k = 0; k < 7; k = k + 1) begin
+	    case(k)
+		0: w = 0;
+		1: w = 1;
+		2: w = 10;
+		3: w = 100;
+		4: w = 255;
+		5: w = 256;
+		default: w = 1000;
+	    endcase
+	    measure_wait <= w;
+	    num_gen = 0;
+	    f = sink.num_frames;
+	    run(5, 140 + 5*k);
+	    check_eq("number of generated rounds", num_gen, 5);
+	    for(i = 1; i < 5; i = i + 1) begin
+		check_eq("interval of generation", gen_cycle[i] - gen_cycle[i-1], w + 5);
+		if(w >= 100)
+		    check_eq("interval of requests", sink.req_cycle[f+i] - sink.req_cycle[f+i-1], w + 5);
+	    end
+	end
 	measure_wait <= 100;
-	f = sink.num_frames;
-	run(5, 140);
-	for(i = 1; i < 5; i = i + 1)
-	    check_eq("interval of rounds", sink.req_cycle[f+i] - sink.req_cycle[f+i-1], 105);
 
 	// round_num = 0 sends nothing
 	f = sink.num_frames;

@@ -80,8 +80,7 @@ module tb_ctrl_upl_parser;
 	host.command(data0, data1, ok);
 	check_eq({name, ": replied"}, ok, 1);
 	check_eq({name, ": reply beats"}, host.reply_beats, 3);
-	check_eq({name, ": reply header"}, host.reply[0],
-		 {host.FPGA_IP, host.HOST_IP, host.FPGA_PORT, host.HOST_PORT, 32'd32});
+	check_eq({name, ": reply header"}, host.reply[0], host.REPLY_HEADER);
 	check_eq({name, ": reply data0"}, host.reply[1], exp0);
 	check_eq({name, ": reply data1"}, host.reply[2], exp1);
     endtask
@@ -90,6 +89,8 @@ module tb_ctrl_upl_parser;
     task get_result(output [63:0] value, output integer at);
 	host.command({24'hE10006, 104'h0}, 0, ok);
 	check_eq("GET_RESULT: replied", ok, 1);
+	check_eq("GET_RESULT: reply beats", host.reply_beats, 3);
+	check_eq("GET_RESULT: reply header", host.reply[0], host.REPLY_HEADER);
 	check_eq("GET_RESULT: opcode", host.reply[1][127:96], 32'hE1001600);
 	check_eq("GET_RESULT: reserved", host.reply[1][31:0], 0);
 	check_eq("GET_RESULT: data1", host.reply[2], 0);

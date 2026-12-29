@@ -86,7 +86,7 @@ module ether_sink#(parameter MAX_FRAMES=256, parameter MAX_BEATS=128)
 	    if((en == 1 && en_d == 0 && ack_d == 0) ||
 	       (en == 1 && req == 1) ||
 	       (ack_d == 1 && en == 0) ||
-	       (en === 1'bx) || (req === 1'bx)) begin
+	       (^{en, req}) === 1'bx) begin // X or Z
 		protocol_errors <= protocol_errors + 1;
 		$display("[ERROR] %0t: ether_sink: protocol violation req=%b en=%b", $time, req, en);
 	    end

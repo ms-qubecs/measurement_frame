@@ -15,7 +15,9 @@ $ make tb_mff_sender DUMP=1   # 波形も出力 (build/tb_mff_sender.vcd、tb_to
 $ make clean
 ```
 
-ログは `build/<テスト名>.log` に残ります。
+`build/<テスト名>.log` には、シミュレーション実行時の標準出力と標準エラーが残ります。
+コンパイル時のエラーや警告は端末にだけ表示され、ログには入りません。
+ログは実行のたびに最初に消すので、コンパイルに失敗した場合はログが残りません。
 
 ## 合否の判断方法
 
@@ -34,9 +36,10 @@ $ make clean
 
 - Makefile は、シミュレータの終了コードが 0 で、かつログに `TB_PASS` があるときだけ合格とします。
   コンパイルエラーや、`TB_PASS` を表示した後の異常終了も不合格です。
-- 比較では X/Z も区別するので、不定値が出力された場合は不一致になります。
+- 比較 (`check_eq`) は X/Z も区別します。期待値は確定した値なので、比較するビットに X か Z があれば不一致になります。
+  比較していない信号やビットの X/Z は検出しません。
 - `ether_sink.sv` を使うテストは、送信ハンドシェイク (ack の次のクロックから en、フレーム中は req=0) も
-  監視します。違反は `protocol errors` の不一致として不合格になります。
+  監視します。req と en の X/Z も違反とします。違反は `protocol errors` の不一致として不合格になります。
 - iverilog の `Port ... expects 1 bits, got 32` という警告は、RTL が `.ena(1)` のように幅なし定数を
   接続しているためのもので、合否には影響しません。
 
@@ -54,8 +57,8 @@ $ make clean
 | `tb_mff_sender_etherout` | `mff_sender_etherout.sv` | フレームの内容、tick_counter、ack の遅延、連続送信の順序と間隔 (`wait_const`+1)、リセットによる破棄 |
 | `tb_mff_sender` | `mff_sender.sv` | ストレージの読み書き、ラウンド数、step ID、128 ワードを超える循環読み出し、マスク、ラウンド間隔 (`sender_measure_wait_const`+5)、round_num=0、busy 中の kick、`mff_sender_reset` |
 | `tb_mff_sender_wrapper` | `mff_sender_wrapper.sv` | UDP コマンドによる書き込み・設定・kick から Ethernet フレーム出力までの一連の動作 |
-| `tb_top_kr260_mff_eval_latency` | `top_kr260_mff_eval_latency.vhd` | **結線のみ。** リセットの分配、UDP0 と `ctrl_upl_parser` の接続、UDP1 のループバック、Ethernet/snoop の接続、VIO による送信の制御、宛先が未設定の間は送信しないこと、step ID、定数、tick_counter |
-| `tb_top_kr260` | `top_kr260_mff_sender.vhd` | **結線のみ。** リセットの分配、UDP0/UDP1/Ethernet/snoop/XGMII の接続、VIO によるネットワーク設定の切り替え、定数、tick_counter |
+| `tb_top_kr260_mff_eval_latency` | `top_kr260_mff_eval_latency.vhd` | サブモジュールをスタブにした、結線とトップ自身の動作 (VIO の値の変換、宛先による送信の有効化、step ID、tick_counter)。リセットの分配、UDP0 と `ctrl_upl_parser` の接続、UDP1 のループバック、Ethernet/snoop の接続、定数 |
+| `tb_top_kr260` | `top_kr260_mff_sender.vhd` | サブモジュールをスタブにした、結線とトップ自身の動作 (VIO によるネットワーク設定の切り替え、tick_counter)。リセットの分配、UDP0/UDP1/Ethernet/snoop/XGMII の接続、定数 |
 
 ## ファイル構成
 
@@ -81,7 +84,16 @@ $ make clean
 ## 既知の挙動
 
 テスト作成時にシミュレーションで確認した、注意が必要な RTL の挙動です。
-合否の対象には**含めていません**。
+合否との関係は項目ごとに異なります。
+
+| 項目 | 合否の対象か |
+|---|---|
+| 1. フレームの欠落 | 対象外 |
+| 2. E00000 の余分なデータ | 対象外 |
+| 3. 内部カウンタの開始時点 | **対象。** 応答の送信完了を基準に、開始・停止・再開の値を判定する。応答の ack が 200 クロック遅れる例は対象外 |
+| 4. MEM_READ の下位 64 ビット | 対象外 (上位 64 ビットは対象) |
+
+3 の挙動を RTL で変更した場合は、`tb_ctrl_upl_parser.sv` の期待値も変更してください。
 
 1. **ラウンド数が多いとフレームが欠落する** (`mff_sender.sv`)。フレーム FIFO (512 段) の full を見ていないため、
    生成が送信より速いと、あふれたフレームが通知なく失われます。

@@ -66,6 +66,8 @@ module upl_host
     localparam [31:0] HOST_IP = 32'h0a000001;
     localparam [15:0] FPGA_PORT = 16'h4000;
     localparam [15:0] HOST_PORT = 16'hC35A;
+    // header of replies: the payload is always 32 bytes
+    localparam [127:0] REPLY_HEADER = {FPGA_IP, HOST_IP, FPGA_PORT, HOST_PORT, 32'd32};
 
     // Send {UDP header, data0, data1}. data1 is omitted if beats = 2.
     task send(input [127:0] data0, input [127:0] data1, input integer beats);
@@ -89,9 +91,10 @@ module upl_host
 
     // Send a command and wait for its reply. ok = 0 if there is no reply.
     task command(input [127:0] data0, input [127:0] data1, output logic ok);
-	integer n, num_replies_prev;
+	integer n, i, num_replies_prev;
 	num_replies_prev = num_replies;
 	reply_beats = 0;
+	for(i = 0; i < 16; i = i + 1) reply[i] = 'x; // do not leave the previous reply
 	send(data0, data1, 3);
 	n = 0;
 	while(num_replies == num_replies_prev && n < 1000) begin

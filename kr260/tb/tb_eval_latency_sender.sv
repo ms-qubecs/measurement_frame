@@ -119,6 +119,7 @@ module tb_eval_latency_sender;
     // Repeat frames with the given gap, and stop during a frame
     task run_repeat(input integer gap, input integer bytes);
 	integer f, k, total;
+	logic [127:0] b0;
 	f = sink.num_frames;
 	@(posedge clk);
 	set_fields(8'hA1);
@@ -139,8 +140,11 @@ module tb_eval_latency_sender;
 	repeat(gap + 50) @(posedge clk);
 	check_eq("repeat: no more frames", sink.num_frames - f, total);
 	for(k = 0; k < total; k = k + 1) begin
-	    // the 3rd frame may have been latched before the inputs are changed
-	    if(k != 2) check_frame(f + k, k < 2 ? 8'hA1 : 8'hB2, bytes);
+	    // The 3rd frame may have been latched either before or after the inputs are
+	    // changed, but all the fields must be of the same setting.
+	    b0 = sink.get_beat(f + k, 0);
+	    if(k < 2 || (k == 2 && b0[79:72] === 8'hA1)) check_frame(f + k, 8'hA1, bytes);
+	    else check_frame(f + k, 8'hB2, bytes);
 	    if(k > 0) check_eq("repeat: interval", sink.req_cycle[f+k] - sink.end_cycle[f+k-1], gap + 1);
 	end
     endtask
