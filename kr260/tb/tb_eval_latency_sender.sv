@@ -78,7 +78,9 @@ module tb_eval_latency_sender;
 	b2 = sink.get_beat(f, 2);
 	b3 = sink.get_beat(f, 3);
 	check_eq("number of beats", sink.num_beats[f], nbeats);
-	check_eq("length", b0[127:80], 36 + payload + 4);
+	check_eq("length", b0[127:80], 36 + payload); // without FCS
+	// the beats must carry all the bytes of the length
+	check_eq("length fits in beats", b0[127:80] + 6 <= sink.num_beats[f] * 16, 1);
 	check_eq("header", {b0[79:0], b1, b2[127:48]}, hdr);
 	// payload[0:7] = tick_counter when ack is accepted
 	check_eq("tick_counter", {b2[47:0], b3[127:112]}, sink.get_tick(f, 0));

@@ -63,7 +63,7 @@ module tb_mff_sender_etherout;
 	b2 = sink.get_beat(f, 2);
 	b3 = sink.get_beat(f, 3);
 	check_eq("number of beats", sink.num_beats[f], 5);
-	check_eq("length", b0[127:80], 64); // including FCS
+	check_eq("length", b0[127:80], 64); // without FCS (44 bytes of MFF, 8 bytes of tick_counter, and padding)
 	check_eq("frame", {b0[79:0], b1, b2, b3[127:112]}, make_frame(idx));
 	check_eq("tick_counter", b3[111:48], sink.get_tick(f, 3));
 	check_eq("padding", {b3[47:0], sink.get_beat(f, 4)}, 0);

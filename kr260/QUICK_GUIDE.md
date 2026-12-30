@@ -1,0 +1,250 @@
+# KR260 Quick Guide
+
+Copy and paste the commands from top to bottom. The first half checks the sender design `top_kr260`, and the second half checks the latency evaluation design `top_kr260_mff_eval_latency`.
+
+- **Terminal A**: for running commands
+- **Terminal B**: for tcpdump (press Ctrl+C to stop it)
+- **Tcl Console**: the Tcl Console at the bottom of the Vivado GUI
+
+Requirements: Vivado 2024.2.2, Ruby, Python 3, tcpdump, a PC with a 10G NIC, an SFP+ cable, and a JTAG (USB) connection.
+If Vivado and the 10G NIC are on different PCs, run only step 1 and the Tcl Console commands on the Vivado PC.
+
+## 0. Preparation
+
+Run this in **both terminals A and B**, from the top directory of the repository. Change `NIC` to the name of your 10G NIC.
+
+```bash
+export NIC=enp1s0
+export KR260_IP=10.3.0.240
+export NIC_MAC=$(cat /sys/class/net/$NIC/address)
+echo "$NIC $NIC_MAC $KR260_IP"
+```
+
+If the NIC has no address in `10.0.0.0/8`, set one (terminal A). Beware of overlapping routes if the PC already uses `10.0.0.0/8` for something else.
+
+```bash
+sudo ip addr add 10.0.0.219/8 dev $NIC
+sudo ip link set $NIC up
+```
+
+### Try the scripts without KR260 (optional)
+
+`comm_server/mock_kr260.py` replies to the control packets in place of `top_kr260`. Use it to check the scripts and the Python environment before using the board.
+
+Start the mock in terminal B.
+
+```bash
+(cd comm_server && python3 mock_kr260.py)
+```
+
+Run the memory test for the mock in terminal A.
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr 127.0.0.1 --macaddr $NIC_MAC)
+```
+
+Expected: all 8 lines show `OK`, `PASSED` is shown at the end, and `kick: 8 frames` is shown in terminal B. The mock does not send MFF frames, so nothing is captured by tcpdump.
+
+To check that errors are detected, stop the mock with Ctrl+C, start it as follows, and run the same test again. Address 3 becomes `NG`, and `FAILED` is shown.
+
+```bash
+(cd comm_server && python3 mock_kr260.py --bad-addr 3)
+```
+
+Stop the mock with Ctrl+C when finished.
+
+## 1. Build (terminal A)
+
+The netlist of the UDP IP is not included in git. Put it in `kr260/lib/`, and then check it. `OK` is expected.
+
+```bash
+(cd kr260/lib && md5sum -c *.md5)
+```
+
+Build the two designs.
+
+```bash
+(cd kr260 && make && make eval_latency)
+```
+
+Check the timing. Both WNS and WHS must be 0 or more.
+
+```bash
+grep -m1 -A2 "WNS(ns)" kr260/prj/top_kr260.runs/impl_1/*_timing_summary_routed.rpt
+grep -m1 -A2 "WNS(ns)" kr260/prj_eval_latency/prj_eval_latency.runs/impl_1/*_timing_summary_routed.rpt
+```
+
+## 2. Check `top_kr260`
+
+### 2.1 Program the device (Tcl Console)
+
+Change the path in the first line to your `kr260` directory.
+
+```tcl
+cd /path/to/measurement_frame/kr260
+open_hw_manager
+connect_hw_server -allow_non_jtag
+open_hw_target
+set dev [lindex [get_hw_devices xck26*] 0]
+current_hw_device $dev
+set_property PROGRAM.FILE prj/top_kr260.runs/impl_1/top_kr260.bit $dev
+set_property PROBES.FILE prj/top_kr260.runs/impl_1/top_kr260.ltx $dev
+set_property FULL_PROBES.FILE prj/top_kr260.runs/impl_1/top_kr260.ltx $dev
+program_hw_devices $dev
+refresh_hw_device $dev
+```
+
+Expected: `USER_LED[0]` blinks at about 15 Hz, and `USER_LED[1]` at about 6 Hz.
+
+### 2.2 Connectivity (terminal A)
+
+```bash
+ping -c 4 $KR260_IP
+```
+
+Expected: replies are received.
+
+### 2.3 Control and transmission
+
+Start capturing in terminal B.
+
+```bash
+sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
+```
+
+In terminal A, write 8 words, read them back and compare them, and then send 8 frames.
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC)
+```
+
+To check all the 128 words, add `--num 128`, and change `-c 8` of tcpdump to `-c 128`.
+
+Expected:
+
+- Terminal A: all 8 lines show `OK`, and `PASSED` is shown at the end
+- Terminal B: 8 frames are shown and tcpdump stops by itself. The length is 64, and the contents are as follows
+
+| Offset (bytes) | Field | Expected value |
+|---|---|---|
+| `0x00` | Destination MAC | `$NIC_MAC` |
+| `0x06` | Source MAC | `fce4 9810 0001` |
+| `0x0c` | EtherType, Version | `3434 0002` |
+| `0x10` | Step ID | 0 to 7, consecutive |
+| `0x18` | Device ID, Qubits | 0, `0x40` |
+| `0x20` | Info bits | 1 |
+| `0x24` | Data | `0101...`, `0202...`, ..., `0808...` in this order |
+| `0x2c` | Tick counter (250 MHz) | Increases by 255 (`0xff`) per frame |
+
+## 3. Check `top_kr260_mff_eval_latency`
+
+### 3.1 Program the device (Tcl Console)
+
+Continue from step 2.1.
+
+```tcl
+set dev [current_hw_device]
+set_property PROGRAM.FILE prj_eval_latency/prj_eval_latency.runs/impl_1/top_kr260_mff_eval_latency.bit $dev
+set_property PROBES.FILE prj_eval_latency/prj_eval_latency.runs/impl_1/top_kr260_mff_eval_latency.ltx $dev
+set_property FULL_PROBES.FILE prj_eval_latency/prj_eval_latency.runs/impl_1/top_kr260_mff_eval_latency.ltx $dev
+program_hw_devices $dev
+refresh_hw_device $dev
+```
+
+Define commands to control the VIO.
+
+```tcl
+proc vio {name value} {
+    set p [get_hw_probes $name -of_objects [get_hw_vios]]
+    set_property OUTPUT_VALUE_RADIX HEX $p
+    set_property OUTPUT_VALUE $value $p
+    commit_hw_vio $p
+}
+proc kick {} { vio vio_sender_ctrl 80FA; vio vio_sender_ctrl 00FA }
+```
+
+### 3.2 Set the destination MAC address (terminal A)
+
+This is required each time the device is programmed. Nothing is sent until it is set.
+
+```bash
+ping -c 4 $KR260_IP
+(cd comm_server && python3 -c 'import os; from expr_ctrl import ExprCtrl; ExprCtrl(os.environ["KR260_IP"]).set_mac_address(os.environ["NIC_MAC"])')
+```
+
+Expected: ping gets replies, and the second command prints nothing.
+
+### 3.3 Single transmission
+
+Terminal B:
+
+```bash
+sudo tcpdump -i $NIC -e -nn -xx -c 2 ether proto 0x3434
+```
+
+Tcl Console (one frame with a 32-byte payload, and one with a 38-byte payload):
+
+```tcl
+vio vio_num_of_bytes 0020
+kick
+vio vio_num_of_bytes 0026
+kick
+vio vio_num_of_bytes 0020
+```
+
+Expected:
+
+| Frame | Length | Step ID (`0x10`) | Qubits (`0x1c`) |
+|---|---|---|---|
+| 1st | 68 | 0 | `0x100` |
+| 2nd | 74 | 1 | `0x130` |
+
+The tick counter is the 8 bytes from `0x24`, and the rest is 0.
+
+### 3.4 Continuous transmission
+
+Terminal B:
+
+```bash
+sudo tcpdump -i $NIC -e -nn -xx -c 20 ether proto 0x3434
+```
+
+Start sending from the Tcl Console.
+
+```tcl
+vio vio_sender_ctrl 7FFF
+```
+
+Expected: the step IDs are consecutive, and the tick counter increases by 16392 (`0x4008`, about 65.6 us) per frame.
+
+**`-c 20` stops only tcpdump. The KR260 keeps sending.** Be sure to stop it from the Tcl Console.
+
+```tcl
+vio vio_sender_ctrl 00FA
+```
+
+Check in terminal B that it has stopped. `0 packets captured` is expected.
+
+```bash
+sudo timeout 3 tcpdump -i $NIC -e -nn ether proto 0x3434
+```
+
+Meaning of `vio_sender_ctrl`:
+
+| Bits | Meaning |
+|---|---|
+| 15 | A frame is sent when this changes from 0 to 1 |
+| 14 | Frames are sent continuously while this is 1 |
+| 13:0 | Interval of continuous transmission (`gap_value`). With a 32-byte payload, the period is `gap_value` + 9 cycles (1 cycle = 4 ns) |
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| The LEDs do not blink | Errors in programming, SYSCLK |
+| No reply to ping | SFP+ connection, `ip addr show $NIC`, `ip neigh show $KR260_IP` |
+| `UnboundLocalError` after `Timeout` | The KR260 is not replying. Check ping, `$KR260_IP`, and the firewall of the PC |
+| Control works, but no frames are captured | `$NIC` given to tcpdump, and `$NIC_MAC`. For the latency evaluation design, whether step 3.2 was run after programming |
+| The VIO is not found | Whether the `.ltx` is from the same build as the `.bit` |
+
+See [KR260 Control Packet Format](../docs/kr260_control_packet_format.md) and [Measurement Frame Format](../docs/measurement_frame_format.md) for details of the packets.

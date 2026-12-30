@@ -86,8 +86,8 @@ module eval_latency_sender
 		    if(ether_out_ack == 1) begin
 			ether_out_req <= 0;
 			ether_out_en <= 1;
-			ether_out_data[127:80] <= 36 + payload_bytes_r + 4; // (+ (/ (+ 48 48 16 16 64 32 32 32) 8.0) 24 4)
-                                                                          // (+ header data_bytes fcs)
+			ether_out_data[127:80] <= 36 + payload_bytes_r; // (+ (/ (+ 48 48 16 16 64 32 32 32) 8.0) 24)
+                                                                      // (+ header data_bytes), without FCS
 			ether_out_data[79:32] <= destination_addr_r;
 			ether_out_data[31:0] <= source_addr_r[47:16];
 			state <= DATA1;
