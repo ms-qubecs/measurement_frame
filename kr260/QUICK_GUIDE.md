@@ -67,7 +67,7 @@ To run the simulation tests (optional; `iverilog` and `ghdl` are required). `all
 (cd kr260 && make test)
 ```
 
-Build the two designs.
+Build the two designs. The git commit is embedded in the bitstreams, so commit the changes before building.
 
 ```bash
 (cd kr260 && make && make eval_latency)
@@ -78,6 +78,12 @@ Check the timing. Both WNS and WHS must be 0 or more.
 ```bash
 grep -m1 -A2 "WNS(ns)" kr260/prj/top_kr260.runs/impl_1/*_timing_summary_routed.rpt
 grep -m1 -A2 "WNS(ns)" kr260/prj_eval_latency/prj_eval_latency.runs/impl_1/*_timing_summary_routed.rpt
+```
+
+The build ID is in the header of the bitstream, as `UserID`. The first 7 digits are the commit, and the last digit is 1 if there were uncommitted changes.
+
+```bash
+head -c 200 kr260/prj/top_kr260.runs/impl_1/top_kr260.bit | strings | head -4
 ```
 
 ## 2. Check `top_kr260`
@@ -110,6 +116,14 @@ ping -c 4 $KR260_IP
 
 Expected: replies are received.
 
+Check the design and the version.
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+Expected: the design is `top_kr260`, and the build ID is the commit used for the build.
+
 ### 2.3 Control and transmission
 
 Start capturing in terminal B.
@@ -124,8 +138,6 @@ In terminal A, write 8 words, read them back and compare them, and then send 8 f
 (cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC)
 ```
 
-To check all the 128 words, add `--num 128`, and change `-c 8` of tcpdump to `-c 128`.
-
 Expected:
 
 - Terminal A: all 8 lines show `OK`, and `PASSED` is shown at the end
@@ -139,8 +151,14 @@ Expected:
 | `0x10` | Step ID | 0 to 7, consecutive |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
 | `0x20` | Info bits | 1 |
-| `0x24` | Data | `0101...`, `0202...`, ..., `0808...` in this order |
+| `0x24` | Data | `0001 0001 0001 0001`, `0002 0002 0002 0002`, ..., `0008 0008 0008 0008` in this order |
 | `0x2c` | Tick counter (250 MHz) | Increases by 255 (`0xff`) per frame |
+
+To check the longest payload (1000 bytes), replace the command with this, and change `-c 8` of tcpdump to `-c 32`. The length is 1044.
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC --num-qubits 8000 --num 32 | tail -3)
+```
 
 ## 3. Check `top_kr260_mff_eval_latency`
 
@@ -179,6 +197,14 @@ ping -c 4 $KR260_IP
 ```
 
 Expected: ping gets replies, and the second command prints nothing.
+
+Check the design and the version.
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+Expected: the design is `top_kr260_mff_eval_latency`.
 
 ### 3.3 Single transmission
 

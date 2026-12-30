@@ -4,7 +4,7 @@
 module tb_dummy_sender_storage;
 `include "tb_util.svh"
 
-    localparam DEPTH = 128;
+    localparam DEPTH = 2048;
     localparam READ_LATENCY = 2;
 
     // port B runs with an unrelated clock (CLOCKING_MODE = independent_clock)
@@ -12,7 +12,7 @@ module tb_dummy_sender_storage;
     always #3.3 clkb = ~clkb;
 
     logic ena = 0, wea = 0, enb = 0, web = 0;
-    logic [6:0] addra = 0, addrb = 0;
+    logic [10:0] addra = 0, addrb = 0;
     logic [63:0] dina = 0, dinb = 0;
     wire [63:0] douta, doutb;
 
@@ -26,28 +26,28 @@ module tb_dummy_sender_storage;
 	pattern = {tag, 24'h123456, ~idx[15:0], idx[15:0]};
     endfunction
 
-    task write_a(input [6:0] addr, input [63:0] data);
+    task write_a(input [10:0] addr, input [63:0] data);
 	@(posedge clk);
 	ena <= 1; wea <= 1; addra <= addr; dina <= data;
 	@(posedge clk);
 	wea <= 0;
     endtask
 
-    task write_b(input [6:0] addr, input [63:0] data);
+    task write_b(input [10:0] addr, input [63:0] data);
 	@(posedge clkb);
 	enb <= 1; web <= 1; addrb <= addr; dinb <= data;
 	@(posedge clkb);
 	web <= 0;
     endtask
 
-    task read_a(input [6:0] addr, output [63:0] data);
+    task read_a(input [10:0] addr, output [63:0] data);
 	@(posedge clk);
 	ena <= 1; wea <= 0; addra <= addr;
 	repeat(READ_LATENCY) @(posedge clk);
 	#1 data = douta;
     endtask
 
-    task read_b(input [6:0] addr, output [63:0] data);
+    task read_b(input [10:0] addr, output [63:0] data);
 	@(posedge clkb);
 	enb <= 1; web <= 0; addrb <= addr;
 	repeat(READ_LATENCY) @(posedge clkb);
@@ -62,7 +62,7 @@ module tb_dummy_sender_storage;
 
 	// initial contents (MEMORY_INIT_PARAM = 0)
 	read_a(0, d);   check_eq("initial A[0]", d, 0);
-	read_b(127, d); check_eq("initial B[127]", d, 0);
+	read_b(DEPTH-1, d); check_eq("initial B[last]", d, 0);
 
 	// write from A, read from both
 	for(i = 0; i < DEPTH; i = i + 1) write_a(i, pattern(i, 8'hA0));

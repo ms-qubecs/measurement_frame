@@ -44,7 +44,7 @@ module mff_sender_wrapper
     wire [15:0] ctrl_upl_round_unit;
     wire [47:0] ctrl_upl_target_dest_mac;
 
-    ctrl_upl_parser ctrl_upl_parser_i (
+    ctrl_upl_parser#(.DESIGN_ID(1)) ctrl_upl_parser_i (
 				       .clk  (clk),
 				       .reset(reset),
 
@@ -89,7 +89,7 @@ module mff_sender_wrapper
 			    .mff_sender_reset(ctrl_upl_mff_sender_reset),
 			    
 			    .mff_sender_mem_we   (ctrl_upl_memory_we),
-			    .mff_sender_mem_addr (ctrl_upl_memory_addr[6:0]),
+			    .mff_sender_mem_addr (ctrl_upl_memory_addr[11:0]),
 			    .mff_sender_mem_wdata(ctrl_upl_memory_dout[127:64]),
 			    .mff_sender_mem_rdata(ctrl_upl_memory_din[127:64]),
 

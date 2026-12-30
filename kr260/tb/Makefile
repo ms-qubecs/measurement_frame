@@ -16,6 +16,7 @@ SV_TBS := tb_resetgen \
 	  tb_ctrl_upl_parser \
 	  tb_dummy_sender_frame_fifo \
 	  tb_dummy_sender_storage \
+	  tb_mff_sender_storage \
 	  tb_eval_latency_sender \
 	  tb_mff_receiver \
 	  tb_mff_sender_etherout \
@@ -40,9 +41,12 @@ all:
 $(BUILD):
 	mkdir -p $@
 
+# to check the build ID, which is given by create_prj*.rb in Vivado
+tb_ctrl_upl_parser: IVFLAGS := -DBUILD_ID_HEX=1234abc1
+
 $(SV_TBS): | $(BUILD)
 	@rm -f $(BUILD)/$@.log
-	@$(IVERILOG) -g2012 -I. $(if $(DUMP),'-DDUMP="$(BUILD)/$@.vcd"') -s $@ -o $(BUILD)/$@.vvp $@.sv $(LIB_SRCS)
+	@$(IVERILOG) -g2012 -I. $(IVFLAGS) $(if $(DUMP),'-DDUMP="$(BUILD)/$@.vcd"') -s $@ -o $(BUILD)/$@.vvp $@.sv $(LIB_SRCS)
 	@$(VVP) -N $(BUILD)/$@.vvp > $(BUILD)/$@.log 2>&1; \
 	status=$$?; \
 	cat $(BUILD)/$@.log; \

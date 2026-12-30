@@ -11,7 +11,7 @@ module tb_mff_sender;
     logic [63:0] mask = 64'hFFFF_FFFF_FFFF_FFFF;
     logic sender_reset = 0;
     logic mem_we = 0;
-    logic [6:0] mem_addr = 0;
+    logic [11:0] mem_addr = 0;
     logic [63:0] mem_wdata = 0;
     wire [63:0] mem_rdata;
     logic [15:0] device_id = 16'h1234, num_qubits = 16'd49, num_info = 16'd1, round_num = 0;
@@ -40,16 +40,19 @@ module tb_mff_sender;
        .sender_measure_wait_const(measure_wait), .BASE_SRC_MAC_ADDRESS(SRC_MAC)
        );
 
-    ether_sink#(.MAX_FRAMES(512), .MAX_BEATS(8)) sink
+    ether_sink#(.MAX_FRAMES(2048), .MAX_BEATS(72)) sink
       (
        .clk(clk), .reset(reset), .ack_delay(8'd2),
        .req(ether_out_req), .en(ether_out_en), .data(ether_out_data), .ack(ether_out_ack),
        .tick_counter(tick_counter)
        );
 
-    function automatic [63:0] pattern(input integer idx);
-	pattern = {8{idx[7:0]}} ^ 64'h8000_0000_A5A5_5A5A;
+    // contents of the storage
+    function automatic [63:0] expected_word(input integer addr);
+	expected_word = {4{addr[15:0]}} ^ 64'h8000_7000_A5A5_5A5A;
     endfunction
+
+`include "frame_check.svh"
 
     task pulse_kick;
 	@(posedge clk) kick <= 1;
@@ -71,29 +74,36 @@ module tb_mff_sender;
 
     // Kick and check "rounds" frames. step ID of the first frame = step
     task run(input integer rounds, input integer step);
-	integer f, i;
-	logic [127:0] b0, b1, b2, b3;
+	integer f, i, bytes, words;
 	f = sink.num_frames;
+	bytes = payload_size(num_qubits, num_info);
+	words = (bytes + 7) / 8;
 	round_num <= rounds;
 	pulse_kick;
 	#1 check_eq("busy after kick", busy, 1);
 	wait_frames(f + rounds);
-	for(i = 0; i < rounds; i = i + 1) begin
-	    b0 = sink.get_beat(f+i, 0);
-	    b1 = sink.get_beat(f+i, 1);
-	    b2 = sink.get_beat(f+i, 2);
-	    b3 = sink.get_beat(f+i, 3);
-	    check_eq("number of beats", sink.num_beats[f+i], 5);
-	    check_eq("MAC addresses", {b0[79:0], b1[127:112]}, {DEST_MAC, SRC_MAC});
-	    check_eq("EtherType, version", b1[111:80], 32'h3434_0002);
-	    check_eq("step ID", b1[79:16], step + i);
-	    check_eq("device ID", {b1[15:0], b2[127:112]}, {16'h0, device_id});
-	    check_eq("num of qubits", b2[111:80], {16'h0, num_qubits});
-	    check_eq("num of info", b2[79:48], {16'h0, num_info});
-	    // the storage has 128 words and is read cyclically
-	    check_eq("payload", {b2[47:0], b3[127:112]}, pattern(i % 128) & mask);
-	    check_eq("tick_counter", b3[111:48], sink.get_tick(f+i, 3));
-	end
+	// frames of a kick use successive words from the address 0, cyclically
+	for(i = 0; i < rounds; i = i + 1)
+	    check_mff_frame(f + i, {DEST_MAC, SRC_MAC, 32'h3434_0002, 64'(step + i), {16'h0, device_id},
+				    {16'h0, num_qubits}, {16'h0, num_info}}, bytes, words * i, mask);
+    endtask
+
+    // The setting has to be stable before kick, to calculate the payload length
+    task set_size(input integer qubits, input integer info);
+	num_qubits <= qubits;
+	num_info <= info;
+	repeat(4) @(posedge clk);
+    endtask
+
+    // A kick with an invalid size sends nothing
+    task run_invalid(input integer qubits, input integer info);
+	integer f;
+	f = sink.num_frames;
+	set_size(qubits, info);
+	round_num <= 3;
+	pulse_kick;
+	#1 check_eq("not busy with an invalid size", busy, 0);
+	wait_frames(f);
     endtask
 
     // when each round is generated
@@ -106,7 +116,7 @@ module tb_mff_sender;
 	end
     end
 
-    integer i, f, k, w;
+    integer i, f, k, w, step;
 
     initial begin
 	repeat(5) @(posedge clk);
@@ -115,28 +125,29 @@ module tb_mff_sender;
 	check_eq("not busy after reset", busy, 0);
 
 	// storage access
-	for(i = 0; i < 128; i = i + 1) begin
-	    mem_we <= 1; mem_addr <= i; mem_wdata <= pattern(i);
+	for(i = 0; i < 4096; i = i + 1) begin
+	    mem_we <= 1; mem_addr <= i; mem_wdata <= expected_word(i);
 	    @(posedge clk);
 	end
 	mem_we <= 0;
-	for(i = 0; i < 128; i = i + 1) begin
+	for(i = 0; i < 4096; i = i + 37) begin
 	    mem_addr <= i;
 	    repeat(3) @(posedge clk);
-	    #1 check_eq("storage readback", mem_rdata, pattern(i));
+	    #1 check_eq("storage readback", mem_rdata, expected_word(i));
 	end
 
 	run(1, 0);
 	run(5, 1);     // step ID continues over kicks, the storage is read from 0
-	run(130, 6);   // longer than the storage
+	run(130, 6);
 
 	// other settings
 	mask <= 64'hFFFF_0000_FF00_F00F;
 	device_id <= 16'hFEDC;
-	num_qubits <= 16'd64;
-	num_info <= 16'd3;
+	set_size(64, 3);
 	wait_const <= 10;
 	run(4, 136);
+	mask <= 64'hFFFF_FFFF_FFFF_FFFF;
+	set_size(64, 1);
 
 	// interval of rounds = sender_measure_wait_const + 5 cycles.
 	// Transmission is slower than generation if the constant is small, so check the
@@ -163,6 +174,66 @@ module tb_mff_sender;
 		    check_eq("interval of requests", sink.req_cycle[f+i] - sink.req_cycle[f+i-1], w + 5);
 	    end
 	end
+	measure_wait <= 100;
+
+	// variable length
+	wait_const <= 0;
+	step = 175;
+	for(k = 0; k < 14; k = k + 1) begin
+	    case(k)
+		0: set_size(1, 1);       // 1 byte
+		1: set_size(64, 1);
+		2: set_size(65, 1);      // 9 bytes
+		3: set_size(128, 1);
+		4: set_size(100, 3);     // 39 bytes
+		5: set_size(8, 1000);    // 1000 bytes
+		6: set_size(8000, 1);    // 1000 bytes
+		7: set_size(7993, 1);    // 1000 bytes
+		8: set_size(7992, 1);    // 999 bytes
+		9: set_size(3999, 2);    // 1000 bytes
+		10: set_size(49, 3);     // 21 bytes
+		11: set_size(17, 5);     // 15 bytes
+		12: set_size(1, 17);
+		default: set_size(200, 1);
+	    endcase
+	    run(5, step);
+	    step = step + 5;
+	end
+
+	// longer than the storage: 125 words x 34 = 4250 words
+	set_size(8000, 1);
+	run(34, step);
+	step = step + 34;
+
+	// invalid sizes: 0, and more than 1000 bytes
+	run_invalid(0, 1);
+	run_invalid(64, 0);
+	run_invalid(0, 0);
+	run_invalid(8001, 1);
+	run_invalid(8, 1001);
+	run_invalid(65535, 65535);
+	run_invalid(16384, 32768); // 2^26 bytes
+
+	// changes of the size during a kick are not applied until the next kick
+	set_size(100, 1);
+	f = sink.num_frames;
+	round_num <= 4;
+	pulse_kick;
+	set_size(500, 2);
+	wait_frames(f + 4);
+	for(i = 0; i < 4; i = i + 1)
+	    check_mff_frame(f + i, {DEST_MAC, SRC_MAC, 32'h3434_0002, 64'(step + i), {16'h0, device_id},
+				    32'd100, 32'd1}, 13, 2 * i, mask);
+	step = step + 4;
+	run(4, step);
+	step = step + 4;
+
+	// more frames than the FIFO, generated faster than sent: no frames are lost
+	set_size(64, 1);
+	measure_wait <= 0;
+	wait_const <= 16'h20;
+	run(1000, step);
+	wait_const <= 0;
 	measure_wait <= 100;
 
 	// round_num = 0 sends nothing

@@ -1,5 +1,10 @@
 `default_nettype none
 
+// The payload of a frame is num_info x ceil(num_qubits / 8) bytes (1-1000).
+// A frame uses ceil(payload bytes / 8) words of the storage, and the frames of a kick use
+// successive words from the address 0. Unused bytes of the last word are not sent.
+//
+// num_qubits and num_info must be stable for 4 cycles before kick.
 module mff_sender
   (
    input wire clk,
@@ -10,7 +15,7 @@ module mff_sender
    input wire mff_sender_reset,
    
    input wire mff_sender_mem_we,
-   input wire [6:0] mff_sender_mem_addr,
+   input wire [11:0] mff_sender_mem_addr,
    input wire [63:0] mff_sender_mem_wdata,
    output wire [63:0] mff_sender_mem_rdata,
 
@@ -37,16 +42,26 @@ module mff_sender
     enum logic[7:0] {GEN_IDLE, DATA_PRE0, DATA_PRE1, DATA_GEN, PACKET_GEN, PACKET_PUT, MFF_MEASURE_WAIT} gen_state;
     reg mff_sender_kick_d;
     reg [15:0] mff_sender_round_counter;
-    reg [63:0] mff_sender_mask_r;
     reg [63:0] step_id_counter;
+
+    // payload size calculated from the settings
+    localparam MAX_PAYLOAD_BYTES = 1000;
+    reg [13:0] bytes_per_info; // ceil(num_qubits / 8)
+    reg [15:0] num_info_d;
+    reg [29:0] payload_bytes_calc;
+    reg payload_bytes_valid;
+    reg [9:0] payload_bytes_next;
+
+    // latched at kick, not to be changed during a kick
+    reg [15:0] num_qubits_r;
+    reg [15:0] num_info_r;
+    reg [9:0] payload_bytes;
+    wire [7:0] payload_words = (payload_bytes + 11'd7) >> 3;
 
     reg ether_frame_we;
 
     reg [351:0] ether_frame_din;
-    reg ether_frame_rd;
-    wire [351:0] ether_frame_dout;
-    wire ether_frame_empty;
-    wire ether_frame_valid;
+    wire ether_frame_full;
 
     reg [47:0] dest_mac;
     reg [47:0] src_mac;
@@ -56,13 +71,22 @@ module mff_sender
     reg [31:0] device_id;
     reg [31:0] num_qubits;
     reg [31:0] num_info;
-    reg [63:0] data_payload;
+    reg [11:0] payload_addr;
 
-    reg [31:0] mem_addr;
-    wire [63:0] mem_dout;
-    reg [63:0] mem_dout_r;
+    reg [11:0] mem_addr; // address of the next frame
+
+    wire [11:0] storage_rd_addr;
+    wire [127:0] storage_rd_data;
 
     reg [15:0] mff_measure_wait_counter;
+
+    always @(posedge clk) begin
+	bytes_per_info <= ({1'b0, mff_sender_num_qubits} + 17'd7) >> 3;
+	num_info_d <= mff_sender_num_info;
+	payload_bytes_calc <= bytes_per_info * num_info_d;
+	payload_bytes_valid <= payload_bytes_calc >= 1 && payload_bytes_calc <= MAX_PAYLOAD_BYTES;
+	payload_bytes_next <= payload_bytes_calc[9:0];
+    end
 
     always @(posedge clk) begin
 	if(reset == 1 || mff_sender_reset == 1) begin
@@ -75,13 +99,13 @@ module mff_sender
 	    step_id_counter <= 0;
 	end else begin
 	    mff_sender_kick_d <= mff_sender_kick;
-	    mff_sender_mask_r <= mff_sender_mask;
 	    case(gen_state)
 		GEN_IDLE: begin
 		    if(
 		       mff_sender_kick == 1 &&
 		       mff_sender_kick_d == 0 &&
-		       mff_sender_round_num > 0
+		       mff_sender_round_num > 0 &&
+		       payload_bytes_valid == 1
 		       ) begin
 			gen_state <= DATA_PRE0;
 			mff_sender_busy <= 1;
@@ -91,6 +115,9 @@ module mff_sender
 		    ether_frame_we <= 0;
 		    mff_sender_round_counter <= 0;
 		    mem_addr <= 0;
+		    num_qubits_r <= mff_sender_num_qubits;
+		    num_info_r <= mff_sender_num_info;
+		    payload_bytes <= payload_bytes_next;
 		end
 		DATA_PRE0: begin
 		    gen_state <= DATA_PRE1;
@@ -100,8 +127,8 @@ module mff_sender
 		    gen_state <= DATA_GEN;
 		    ether_frame_we <= 0;
 
-		    mem_dout_r <= mem_dout[63:0];
-		    mem_addr <= mem_addr+1; // ready for next
+		    payload_addr <= mem_addr;
+		    mem_addr <= mem_addr + payload_words; // ready for next
 		end
 		DATA_GEN: begin
 		    gen_state <= PACKET_GEN;
@@ -116,9 +143,8 @@ module mff_sender
 		    version <= 16'h0002;
 		    step_id <= step_id_counter;
 		    device_id <= {16'h0000, mff_sender_device_id};
-		    num_qubits <= {16'h0000, mff_sender_num_qubits};
-		    num_info <= {16'h0000, mff_sender_num_info};
-		    data_payload <= mem_dout_r & mff_sender_mask_r;
+		    num_qubits <= {16'h0000, num_qubits_r};
+		    num_info <= {16'h0000, num_info_r};
 		end
 		PACKET_PUT: begin
 		    ether_frame_din <= {
@@ -130,18 +156,25 @@ module mff_sender
 					device_id,         // 32bit,
 					num_qubits,        // 32bit,
 					num_info,          // 32bit
-					data_payload       // 64bit
-					}; // (+ 48 48 16 16 64 32 32 32 64);; 352
-		    ether_frame_we <= 1;
+					22'd0, payload_bytes, // 32bit
+					8'd0, payload_words,  // 16bit
+					4'd0, payload_addr    // 16bit
+					}; // (+ 48 48 16 16 64 32 32 32 32 16 16);; 352
 
-		    if(mff_sender_round_counter + 1 < mff_sender_round_num) begin
-			mff_sender_round_counter <= mff_sender_round_counter + 1;
-			mff_measure_wait_counter <= sender_measure_wait_const;
-			gen_state <= MFF_MEASURE_WAIT;
+		    // wait while the FIFO is full, not to lose frames
+		    if(ether_frame_full == 0) begin
+			ether_frame_we <= 1;
+			if(mff_sender_round_counter + 1 < mff_sender_round_num) begin
+			    mff_sender_round_counter <= mff_sender_round_counter + 1;
+			    mff_measure_wait_counter <= sender_measure_wait_const;
+			    gen_state <= MFF_MEASURE_WAIT;
+			end else begin
+			    gen_state <= GEN_IDLE;
+			end
+			step_id_counter <= step_id_counter + 1;
 		    end else begin
-			gen_state <= GEN_IDLE;
+			ether_frame_we <= 0;
 		    end
-		    step_id_counter <= step_id_counter + 1;
 		end
 		MFF_MEASURE_WAIT: begin
 		    ether_frame_we <= 0;
@@ -161,20 +194,15 @@ module mff_sender
 	end
     end
 
-    dummy_sender_storage dummy_sender_storage_i
+    mff_sender_storage mff_sender_storage_i
       (
-       .clka(clk),
-       .ena(1),
+       .clk(clk),
        .wea(mff_sender_mem_we),
-       .addra(mff_sender_mem_addr[6:0]),
-       .dina(mff_sender_mem_wdata[63:0]),
-       .douta(mff_sender_mem_rdata[63:0]),
-       .clkb(clk),
-       .enb(1),
-       .web(0),
-       .addrb(mem_addr[6:0]),
-       .dinb(0),
-       .doutb(mem_dout[63:0])
+       .addra(mff_sender_mem_addr),
+       .dina(mff_sender_mem_wdata),
+       .douta(mff_sender_mem_rdata),
+       .addrb(storage_rd_addr),
+       .doutb(storage_rd_data)
        );
 
     ila_mff_sender ila_mff_sender_i(
@@ -191,6 +219,11 @@ module mff_sender
 
        .ether_frame_we(ether_frame_we),
        .ether_frame_din(ether_frame_din),
+       .ether_frame_full(ether_frame_full),
+
+       .storage_rd_addr(storage_rd_addr),
+       .storage_rd_data(storage_rd_data),
+       .payload_mask(mff_sender_mask),
 
        .ether_out_data(ether_out_data),
        .ether_out_req(ether_out_req),

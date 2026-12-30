@@ -106,6 +106,7 @@ package top_kr260_stub_pkg is
     eval_reset : std_logic;
     parser_reset : std_logic;
     parser_memory_din : std_logic_vector(127 downto 0);
+    parser_design_id : std_logic_vector(15 downto 0);
     eval_kick : std_logic;
     eval_repeat_run : std_logic;
     eval_gap_value : std_logic_vector(31 downto 0);
@@ -752,9 +753,13 @@ end architecture stub;
 ----------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 use work.top_kr260_stub_pkg.all;
 
 entity ctrl_upl_parser is
+    generic (
+      DESIGN_ID : integer := 1
+      );
     port (
       clk                : in  std_logic;
       reset              : in  std_logic;
@@ -786,6 +791,7 @@ end entity ctrl_upl_parser;
 architecture stub of ctrl_upl_parser is
 begin
   mon.parser_reset   <= reset;
+  mon.parser_design_id <= std_logic_vector(to_unsigned(DESIGN_ID, 16));
   mon.sender_in_req  <= UPLIn_Request;
   mon.sender_in_en   <= UPLIn_Enable;
   mon.sender_in_data <= UPLIn_Data;

@@ -1,52 +1,72 @@
-"""Write the memory of top_kr260, read it back, and send it as MFF frames."""
+"""Write payloads to the memory of top_kr260, read them back, and send them as MFF frames."""
 
 import argparse
 import sys
 
 from expr_ctrl import ExprCtrl
 
-MEMORY_WORDS = 128
+MEMORY_WORDS = 4096  # 64 bits each
+MAX_PAYLOAD_BYTES = 1000
 
 
-def num_words(value):
-    n = int(value)
-    if not 1 <= n <= MEMORY_WORDS:
-        raise argparse.ArgumentTypeError(f"must be 1 to {MEMORY_WORDS}")
-    return n
+def make_payload(first_word, num_qubits, num_info):
+    """Words are the address + 1 repeated in 16 bits: 0001000100010001, 0002000200020002, ..."""
+    vector_bytes = (num_qubits + 7) // 8
+    size = vector_bytes * num_info
+    num_words = (size + 7) // 8
+    payload = bytearray(b"".join(
+        (first_word + i + 1).to_bytes(2, "big") * 4 for i in range(num_words))[:size])
+    # padding bits of each vector must be 0
+    mask = 0xFF & (0xFF << (vector_bytes * 8 - num_qubits))
+    for i in range(num_info):
+        payload[(i + 1) * vector_bytes - 1] &= mask
+    return bytes(payload)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ipaddr', default='10.3.0.240', help='IP address of KR260')
     parser.add_argument('--macaddr', required=True, help='destination MAC address of MFF frames')
-    parser.add_argument('--num', type=num_words, default=8,
-                        help=f'number of words and frames (1-{MEMORY_WORDS}, default: 8)')
+    parser.add_argument('--num', type=int, default=8, help='number of frames (default: 8)')
+    parser.add_argument('--num-qubits', type=int, default=64, help='#. of qubits (default: 64)')
+    parser.add_argument('--num-info', type=int, default=1, help='#. of information bits (default: 1)')
     args = parser.parse_args()
+
+    if min(args.num, args.num_qubits, args.num_info) < 1 or max(args.num_qubits, args.num_info) > 0xFFFF:
+        parser.error("--num, --num-qubits and --num-info must be 1 or more, and fit in 16 bits")
+    payload_bytes = (args.num_qubits + 7) // 8 * args.num_info
+    words_per_frame = (payload_bytes + 7) // 8
+    num_words = words_per_frame * args.num
+    if payload_bytes > MAX_PAYLOAD_BYTES:
+        parser.error(f"the payload is {payload_bytes} bytes (must be up to {MAX_PAYLOAD_BYTES})")
+    if num_words > MEMORY_WORDS:
+        parser.error(f"{num_words} words are required (must be up to {MEMORY_WORDS})")
+    print(f"payload: {payload_bytes} bytes, {words_per_frame} words per frame")
 
     expr = ExprCtrl(args.ipaddr)
     expr.set_reset()
     expr.set_mac_address(args.macaddr)
-    expr.set_config_data(device_id=0, num_qubits=64, round_num=args.num,
-                         qubit_id=0, num_info=1, round_unit=0)
+    expr.set_config_data(device_id=0, num_qubits=args.num_qubits, round_num=args.num,
+                         qubit_id=0, num_info=args.num_info, round_unit=0)
 
-    # 0101010101010101, 0202020202020202, ...
-    data = [0x0101010101010101 * (i + 1) for i in range(args.num)]
-    for addr, expected in enumerate(data):
-        expr.write_memory(addr, expected << 64)  # only the upper 64 bits are valid
+    payloads = [make_payload(i * words_per_frame, args.num_qubits, args.num_info) for i in range(args.num)]
+    expr.write_frames(payloads)
 
     num_errors = 0
-    for addr, expected in enumerate(data):
-        actual = int.from_bytes(expr.read_memory(addr)[:8], "big")
+    memory = b"".join(p.ljust(words_per_frame * 8, b"\0") for p in payloads)
+    for addr in range(num_words):
+        expected = memory[addr * 8:addr * 8 + 8]
+        actual = expr.read_memory(addr)[:8]
         ok = actual == expected
         num_errors += not ok
-        print(f"{addr:3d} {actual:016x} {'OK' if ok else f'NG (expected {expected:016x})'}")
+        print(f"{addr:4d} {actual.hex()} {'OK' if ok else f'NG (expected {expected.hex()})'}")
 
     if num_errors > 0:
-        print(f"FAILED: {num_errors} of {args.num} words, no frames are sent")
+        print(f"FAILED: {num_errors} of {num_words} words, no frames are sent")
         return 1
 
     expr.set_kick()
-    print(f"PASSED: {args.num} words, {args.num} frames are requested")
+    print(f"PASSED: {num_words} words, {args.num} frames are requested")
     return 0
 
 

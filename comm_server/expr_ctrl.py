@@ -3,6 +3,11 @@ import struct
 
 import argparse
 
+DESIGN_NAMES = {
+    1: "top_kr260",
+    2: "top_kr260_mff_eval_latency",
+}
+
 class ExprCtrl:
 
     def __init__(self, host):
@@ -47,6 +52,18 @@ class ExprCtrl:
         message = command_word + data_word
         self.send_recv(message)
 
+    def get_version(self):
+        """Return the design and the version as a dict, or None if E10007 is not supported."""
+        data = self.send_recv(bytes.fromhex("E10007") + bytes(29))
+        if data[0:3] != bytes.fromhex("E10017"):
+            return None
+        design_id, major, minor, patch = struct.unpack(">H3B", data[16:21])
+        return {
+            "design": DESIGN_NAMES.get(design_id, f"unknown ({design_id})"),
+            "version": f"{major}.{minor}.{patch}",
+            "build_id": data[24:28].hex(),
+        }
+
     def write_memory(self, addr, data):
         word0 = 0
         word0 |= 0xE10001 << 104      # command
@@ -68,6 +85,19 @@ class ExprCtrl:
         data = self.send_recv(message)
         return data[16:32]
     
+    def write_frames(self, payloads):
+        """Write payloads (list of bytes) of successive frames from the address 0.
+
+        Each frame starts from a word boundary, as mff_sender reads. All the payloads
+        must have the same length, num_info * ceil(num_qubits / 8) bytes (1-1000).
+        """
+        addr = 0
+        for payload in payloads:
+            for i in range(0, len(payload), 8):
+                word = payload[i:i+8].ljust(16, b"\0")  # only the upper 64 bits are valid
+                self.write_memory(addr, int.from_bytes(word, "big"))
+                addr += 1
+
     def set_config_data(self,
                         device_id,
                         num_qubits,

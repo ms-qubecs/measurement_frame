@@ -49,13 +49,14 @@ $ make clean
 |---|---|---|
 | `tb_resetgen` | `resetgen.v` | 電源投入時のリセット、解除までのクロック数 (`RESET_NUM`+2)、`reset_n` による再リセットとカウントのやり直し |
 | `tb_config_memory_wrapper` | `config_memory_wrapper.v` | メモリが 0 のときのデフォルト値、一部だけ設定した場合、全 8 ポートと VERSION の読み込み、リセット後の値の保持 |
-| `tb_ctrl_upl_parser` | `ctrl_upl_parser.sv` | 全コマンド (E00000, E10000〜E10006) と未知コマンドの応答、出力信号、副作用がないこと、内部カウンタの開始・停止・再開の値、応答 ack の遅延 |
+| `tb_ctrl_upl_parser` | `ctrl_upl_parser.sv` | 全コマンド (E00000, E10000〜E10007) と未知コマンドの応答、出力信号、副作用がないこと、内部カウンタの開始・停止・再開の値、応答 ack の遅延 |
 | `tb_dummy_sender_frame_fifo` | `dummy_sender_frame_fifo.sv` | FWFT 動作、順序、full/empty、full 時の書き込み破棄、ランダムな同時読み書き、リセットによる破棄 |
-| `tb_dummy_sender_storage` | `dummy_sender_storage.sv` | 両ポート・別クロックでの全 128 ワードの読み書き、読み出しレイテンシ 2、write_first、`ena` |
+| `tb_dummy_sender_storage` | `dummy_sender_storage.sv` | 両ポート・別クロックでの全 2048 ワードの読み書き、読み出しレイテンシ 2、write_first、`ena` |
+| `tb_mff_sender_storage` | `mff_sender_storage.sv` | 全 4096 ワードの読み書き、任意のアドレスからの連続 2 ワードの毎サイクル読み出しと折り返し、読み出しレイテンシ 2 |
 | `tb_eval_latency_sender` | `eval_latency_sender.sv` | ペイロード長 (最小 24 バイト、ビート境界の前後、1464 バイト) ごとのビート数・長さ・ヘッダ・パディング、tick_counter、入力のラッチ、busy 中や押し続けた kick の扱い、連続送信 (`repeat_run`)、フレーム間隔 (`gap_value`+1) と途中での変更 |
 | `tb_mff_receiver` | `mff_receiver.sv` | 全フィールドの抽出、1 フレームにつき 1 回の `mff_valid`、フレーム長 5〜12 ビート、EtherType による選別、1 クロック間隔の連続受信、受信中のリセット |
-| `tb_mff_sender_etherout` | `mff_sender_etherout.sv` | フレームの内容、tick_counter、ack の遅延、連続送信の順序と間隔 (`wait_const`+1)、リセットによる破棄 |
-| `tb_mff_sender` | `mff_sender.sv` | ストレージの読み書き、ラウンド数、step ID、128 ワードを超える循環読み出し、マスク、ラウンド間隔 (`sender_measure_wait_const`+5)、round_num=0、busy 中の kick、`mff_sender_reset` |
+| `tb_mff_sender_etherout` | `mff_sender_etherout.sv` | ペイロード長 (1〜48 バイト、985〜1000 バイト) と奇数・偶数アドレスごとの内容・長さ・ビート数 (フレームが途切れないこと)、アドレスの折り返し、マスク、tick_counter、ack の遅延、連続送信の順序と間隔 (`wait_const`+1、最小 7)、リセットによる破棄、送信中のリセット |
+| `tb_mff_sender` | `mff_sender.sv` | ストレージの読み書き、ラウンド数、step ID、可変長のペイロードとアドレス、不正な長さ、送信中の設定変更、4096 ワードを超える循環読み出し、FIFO の段数を超える 1000 フレームの送信、マスク、ラウンド間隔 (`sender_measure_wait_const`+5)、round_num=0、busy 中の kick、`mff_sender_reset` |
 | `tb_mff_sender_wrapper` | `mff_sender_wrapper.sv` | UDP コマンドによる書き込み・設定・kick から Ethernet フレーム出力までの一連の動作 |
 | `tb_top_kr260_mff_eval_latency` | `top_kr260_mff_eval_latency.vhd` | サブモジュールをスタブにした、結線とトップ自身の動作 (VIO の値の変換、宛先による送信の有効化、step ID、tick_counter)。リセットの分配、UDP0 と `ctrl_upl_parser` の接続、UDP1 のループバック、Ethernet/snoop の接続、定数 |
 | `tb_top_kr260` | `top_kr260_mff_sender.vhd` | サブモジュールをスタブにした、結線とトップ自身の動作 (VIO によるネットワーク設定の切り替え、tick_counter)。リセットの分配、UDP0/UDP1/Ethernet/snoop/XGMII の接続、定数 |
@@ -66,6 +67,7 @@ $ make clean
 |---|---|
 | `tb_*.sv`, `tb_top_*.vhd` | テストベンチ |
 | `tb_util.svh` | クロック、比較 (`check_eq`)、合否表示、タイムアウト |
+| `frame_check.svh` | `mff_sender` が送るフレームの比較 |
 | `ether_sink.sv` | Ethernet 送信インターフェースの受け側。ack を返し、フレームを記録する |
 | `upl_host.sv` | UDP コマンドの送信と応答の受信 |
 | `models/xpm_models.sv` | XPM の FIFO とメモリの簡易モデル |
@@ -88,20 +90,15 @@ $ make clean
 
 | 項目 | 合否の対象か |
 |---|---|
-| 1. フレームの欠落 | 対象外 |
-| 2. E00000 の余分なデータ | 対象外 |
-| 3. 内部カウンタの開始時点 | **対象。** 応答の送信完了を基準に、開始・停止・再開の値を判定する。応答の ack が 200 クロック遅れる例は対象外 |
-| 4. MEM_READ の下位 64 ビット | 対象外 (上位 64 ビットは対象) |
+| 1. E00000 の余分なデータ | 対象外 |
+| 2. 内部カウンタの開始時点 | **対象。** 応答の送信完了を基準に、開始・停止・再開の値を判定する。応答の ack が 200 クロック遅れる例は対象外 |
+| 3. MEM_READ の下位 64 ビット | 対象外 (上位 64 ビットは対象) |
 
-3 の挙動を RTL で変更した場合は、`tb_ctrl_upl_parser.sv` の期待値も変更してください。
+2 の挙動を RTL で変更した場合は、`tb_ctrl_upl_parser.sv` の期待値も変更してください。
 
-1. **ラウンド数が多いとフレームが欠落する** (`mff_sender.sv`)。フレーム FIFO (512 段) の full を見ていないため、
-   生成が送信より速いと、あふれたフレームが通知なく失われます。
-   例: `round_num`=1000, `wait_const`=0x100, `sender_measure_wait_const`=0 では 532 フレームしか送信されず、
-   step ID が 522 から 534 に飛びました (数値は FIFO モデルに依存)。
-2. **E00000 (all reset) に 2 ビート目のデータがあると誤動作する** (`ctrl_upl_parser.sv`)。残りのデータを次の
+1. **E00000 (all reset) に 2 ビート目のデータがあると誤動作する** (`ctrl_upl_parser.sv`)。残りのデータを次の
    UDP ヘッダと解釈し、不正な宛先に E100FF を応答します。テストでは 1 ビートのデータで送っています。
-3. **内部カウンタは kick の時点ではなく、kick への応答の送信完了後に始まる** (`ctrl_upl_parser.sv`)。
+2. **内部カウンタは kick の時点ではなく、kick への応答の送信完了後に始まる** (`ctrl_upl_parser.sv`)。
    kick から STOP_TIMER の受信まで 312 クロックでも、応答の ack が 200 クロック遅れると結果は 105 でした。
-4. **MEM_READ の応答の下位 64 ビットは未接続** (`mff_sender_wrapper.sv`)。シミュレーションでは Z になるため、
+3. **MEM_READ の応答の下位 64 ビットは未接続** (`mff_sender_wrapper.sv`)。シミュレーションでは Z になるため、
    上位 64 ビットだけを比較しています。

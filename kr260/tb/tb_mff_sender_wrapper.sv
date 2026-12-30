@@ -88,12 +88,14 @@ module tb_mff_sender_wrapper;
 	    check_eq("header", {b0[79:0], b1, b2[127:48]},
 		     {DEST_MAC, SRC_MAC, 16'h3434, 16'h0002, 64'(step + i),
 		      32'h0000_00A1, 32'd49, 32'd1});
-	    check_eq("payload", {b2[47:0], b3[127:112]}, pattern(i));
+	    // 49 qubits: 7 bytes are sent, and the last byte of the word is cleared
+	    check_eq("payload", {b2[47:0], b3[127:112]}, pattern(i) & 64'hFFFF_FFFF_FFFF_FF00);
 	    check_eq("tick_counter", b3[111:48], sink.get_tick(f+i, 3));
 	end
     endtask
 
-    integer i;
+    integer i, j;
+    logic [767:0] long_frame;
 
     initial begin
 	repeat(5) @(posedge clk);
@@ -107,6 +109,10 @@ module tb_mff_sender_wrapper;
 	    command("MEM_READ", {32'hE1000100, i[31:0], 32'd0, 32'd0}, 0, 24'hE10011);
 	    check_eq("readback", host.reply[2][127:64], pattern(i));
 	end
+
+	// design ID = 1 (top_kr260), version, and the build ID when it is not given
+	command("GET_VERSION", {24'hE10007, 104'h0}, 0, 24'hE10017);
+	check_eq("version", host.reply[2], {16'd1, 8'd0, 8'd2, 8'd0, 24'h0, 32'hFFFFFFFF, 32'h0});
 
 	// kick before configuration (round_num = 0) sends nothing
 	command("SENDER_KICK", {24'hE10004, 104'h0}, 0, 24'hE10014);
@@ -126,6 +132,34 @@ module tb_mff_sender_wrapper;
 	command("SENDER_RESET", {24'hE10000, 104'h0}, 0, 24'hE10010);
 	command("SENDER_KICK", {24'hE10004, 104'h0}, 0, 24'hE10014);
 	check_frames(32, 16, 0);
+
+	// variable length: 100 qubits x 3 = 39 bytes = 5 words per frame
+	for(i = 0; i < 15; i = i + 1)
+	    command("MEM_WRITE", {32'hE1000100, i[31:0], 32'd1, 32'd0}, {pattern(1000 + i), 64'h0}, 24'hE10011);
+	// all the 12bit of the address are valid
+	command("MEM_WRITE", {32'hE1000100, 32'd4095, 32'd1, 32'd0}, {pattern(4095), 64'h0}, 24'hE10011);
+	command("MEM_READ", {32'hE1000100, 32'd4095, 32'd0, 32'd0}, 0, 24'hE10011);
+	check_eq("readback 4095", host.reply[2][127:64], pattern(4095));
+	command("MEM_READ", {32'hE1000100, 32'd14, 32'd0, 32'd0}, 0, 24'hE10011);
+	check_eq("readback 14", host.reply[2][127:64], pattern(1014));
+	command("SET_CONFIG", {24'hE10002, 104'h0},
+		{16'h00A1, 16'd100, 16'd3, 16'h0, 16'd3, 16'h0, 32'h0}, 24'hE10012);
+	command("SENDER_KICK", {24'hE10004, 104'h0}, 0, 24'hE10014);
+	repeat(300) @(posedge clk);
+	check_eq("number of long frames", sink.num_frames, 51);
+	for(i = 0; i < 3; i = i + 1) begin
+	    // 6(length) + 36(header) + 40(payload) + 8(tick_counter) = 90 bytes = 6 beats
+	    check_eq("long: number of beats", sink.num_beats[48+i], 6);
+	    for(j = 0; j < 6; j = j + 1) long_frame[767 - 128*j -: 128] = sink.get_beat(48+i, j);
+	    check_eq("long: length", long_frame[767 -: 48], 84);
+	    check_eq("long: header", long_frame[719 -: 288],
+		     {DEST_MAC, SRC_MAC, 16'h3434, 16'h0002, 64'(16 + i), 32'h0000_00A1, 32'd100, 32'd3});
+	    for(j = 0; j < 5; j = j + 1)
+		check_eq("long: payload", long_frame[431 - 64*j -: 64],
+			 pattern(1000 + 5*i + j) & (j == 4 ? 64'hFFFF_FFFF_FFFF_FF00 : 64'hFFFF_FFFF_FFFF_FFFF));
+	    check_eq("long: tick_counter", long_frame[111 -: 64], sink.get_tick(48+i, 3));
+	    check_eq("long: padding", long_frame[47:0], 0);
+	end
 
 	check_eq("no all_reset_kick", num_all_reset, 0);
 	host.send({24'hE00000, 104'h0}, 0, 2);

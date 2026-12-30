@@ -67,7 +67,7 @@ UDP IP のネットリストは git に含まれないので、`kr260/lib/` に�
 (cd kr260 && make test)
 ```
 
-2 つの設計をビルドします。
+2 つの設計をビルドします。git のコミット番号が bit に入るので、変更をコミットしてからビルドしてください。
 
 ```bash
 (cd kr260 && make && make eval_latency)
@@ -78,6 +78,12 @@ UDP IP のネットリストは git に含まれないので、`kr260/lib/` に�
 ```bash
 grep -m1 -A2 "WNS(ns)" kr260/prj/top_kr260.runs/impl_1/*_timing_summary_routed.rpt
 grep -m1 -A2 "WNS(ns)" kr260/prj_eval_latency/prj_eval_latency.runs/impl_1/*_timing_summary_routed.rpt
+```
+
+bit の先頭には、build ID が `UserID` として入っています。先頭の 7 桁がコミット番号で、最後の 1 桁は未コミットの変更があると 1 です。
+
+```bash
+head -c 200 kr260/prj/top_kr260.runs/impl_1/top_kr260.bit | strings | head -4
 ```
 
 ## 2. `top_kr260` の確認
@@ -110,6 +116,14 @@ ping -c 4 $KR260_IP
 
 正常: 応答がある。
 
+設計と版を確認します。
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+正常: design が `top_kr260` で、build ID がビルドに使ったコミットと一致する。
+
 ### 2.3 制御と送信
 
 端末 B でキャプチャを始めます。
@@ -124,8 +138,6 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 (cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC)
 ```
 
-全 128 ワードを確認するときは、`--num 128` を付け、tcpdump の `-c 8` を `-c 128` に変えます。
-
 正常:
 
 - 端末 A: 8 行すべて `OK` で、最後に `PASSED` と出る
@@ -139,8 +151,14 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 | `0x10` | Step ID | 0〜7 の連番 |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
 | `0x20` | Info bits | 1 |
-| `0x24` | データ | `0101...`、`0202...`、…、`0808...` の順 |
+| `0x24` | データ | `0001 0001 0001 0001`、`0002 0002 0002 0002`、…、`0008 0008 0008 0008` の順 |
 | `0x2c` | 時刻カウンタ (250 MHz) | フレームごとに 255 (`0xff`) 増える |
+
+最長のペイロード (1000 バイト) を確認するときは、コマンドを次に変え、tcpdump の `-c 8` を `-c 32` に変えます。長さは 1044 です。
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC --num-qubits 8000 --num 32 | tail -3)
+```
 
 ## 3. `top_kr260_mff_eval_latency` の確認
 
@@ -179,6 +197,14 @@ ping -c 4 $KR260_IP
 ```
 
 正常: ping に応答があり、2 行目は何も表示しない。
+
+設計と版を確認します。
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+正常: design が `top_kr260_mff_eval_latency` と出る。
 
 ### 3.3 単発送信
 

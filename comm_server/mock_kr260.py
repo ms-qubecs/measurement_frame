@@ -9,8 +9,10 @@ import socket
 import time
 
 PACKET_BYTES = 32
-MEMORY_WORDS = 128
+MEMORY_WORDS = 4096
+MAX_PAYLOAD_BYTES = 1000
 CLOCK_HZ = 250_000_000
+VERSION = bytes([0, 1, 0, 2, 0, 0, 0, 0]) + bytes.fromhex("FFFFFFFF") + bytes(4)  # top_kr260 0.2.0
 
 
 class MockKR260:
@@ -20,6 +22,7 @@ class MockKR260:
         self.memory = [bytes(8)] * MEMORY_WORDS
         self.dest_mac = bytes(6)
         self.round_num = 0
+        self.payload_bytes = 0
         self.counter_start = None  # None while the counter is stopped
         self.counter_value = 0
 
@@ -56,15 +59,19 @@ class MockKR260:
             data = request[16:28] + bytes(4)
             device_id, num_qubits, self.round_num, _, num_info, _ = (
                 int.from_bytes(request[i:i + 2], "big") for i in range(16, 28, 2))
+            self.payload_bytes = (num_qubits + 7) // 8 * num_info
             message = (f"set device_id={device_id} num_qubits={num_qubits} "
-                       f"round_num={self.round_num} num_info={num_info}")
+                       f"round_num={self.round_num} num_info={num_info} "
+                       f"(payload: {self.payload_bytes} bytes)")
         elif command == "E10003":
             self.dest_mac = request[16:22]
             data = self.dest_mac + bytes(10)
             message = f"set destination MAC address {self.dest_mac.hex(':')}"
         elif command == "E10004":
             self.counter_start = time.monotonic_ns()
-            message = f"kick: {self.round_num} frames to {self.dest_mac.hex(':')} (not sent by the mock)"
+            valid = 1 <= self.payload_bytes <= MAX_PAYLOAD_BYTES
+            message = (f"kick: {self.round_num if valid else 0} frames to {self.dest_mac.hex(':')} "
+                       f"(not sent by the mock)")
         elif command == "E10005":
             self.counter_value = self.counter()
             self.counter_start = None
@@ -73,6 +80,9 @@ class MockKR260:
             value = self.counter()
             args = bytes(1) + value.to_bytes(8, "big") + bytes(4)
             message = f"get the internal counter value {value}"
+        elif command == "E10007":
+            data = VERSION
+            message = "get the version"
         else:
             return bytes.fromhex("E100FF") + bytes(29), f"undefined command {command}"
 

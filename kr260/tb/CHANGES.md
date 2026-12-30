@@ -2,6 +2,41 @@
 
 新しい変更を上に書きます。
 
+## ctrl_upl_parser: 版の取得 (E10007)
+
+設計の種類、版番号、build ID を返すコマンド `E10007` を追加しました。
+
+- `tb_ctrl_upl_parser.sv`: 応答の内容を比較する。build ID は Makefile の `-DBUILD_ID_HEX` で与える
+- `tb_mff_sender_wrapper.sv`: 設計の種類が 1 で、build ID を与えないとき FFFFFFFF になることを確認する
+- `tb_top_kr260_mff_eval_latency.vhd`: 設計の種類が 2 であることを確認する
+
+## mff_sender: 可変長のペイロード
+
+ペイロードを `num_info` x ceil(`num_qubits` / 8) バイト (1〜1000) の可変長にしました。
+範囲外の設定では、kick しても何も送りません。64 量子ビット x 1 ビットのフレームの形式は、変更前と同じです。
+
+### RTL の変更
+
+| ファイル | 変更内容 |
+|---|---|
+| `mff_sender_storage.sv` | 追加。64 ビット x 4096 ワードのメモリ。偶数・奇数アドレスの 2 バンクで、連続する 2 ワードを毎サイクル読む |
+| `dummy_sender_storage.sv` | 1 バンク分の 2048 ワードに変更 |
+| `mff_sender.sv` | ペイロード長とアドレスの計算を追加。FIFO が full の間は生成を待ち、フレームが欠落しないようにした |
+| `mff_sender_etherout.sv` | FIFO にはヘッダとアドレスだけを入れ、ペイロードは送信時にメモリから途切れずに読む |
+
+- FIFO の幅 (352 ビット) と ILA の構成は変えていません。
+- フレームの間隔 (前のフレームの終わりから次の req まで) は `wait_const`+1 クロックですが、メモリの先読みのため最小で 7 クロックです。
+- kick あたりのデータが 4096 ワードを超えると、アドレスが 0 に戻ります (変更前は 128 ワード)。
+
+### テストの変更
+
+- `tb_mff_sender_storage.sv` と、フレームを比較する `frame_check.svh` を追加しました。
+- `tb_mff_sender_etherout.sv`, `tb_mff_sender.sv`, `tb_mff_sender_wrapper.sv` に、可変長のテストを追加しました。
+- FIFO の full を無視する、最後のワードの未使用バイトを消さない、フレームの途中で en が 0 になるなど、
+  RTL にわざと入れた 11 種類の不具合がすべて不合格になることを確認しました。
+
+Vivado の合成ではタイミング違反はありません。実機でも 8, 39, 1000 バイトのペイロードで確認しました。結果は [UPDATE.md](../UPDATE.md) を参照してください。
+
 ## MFF の送信元 MAC アドレス
 
 `top_kr260` と `top_kr260_mff_eval_latency` の MFF の送信元は、UDP IP の MAC アドレス (`MyMacAddr`、初期値 00:1B:1A:FF:FF:00) と同じです。VIO で変更すると、MFF の送信元も変わります。

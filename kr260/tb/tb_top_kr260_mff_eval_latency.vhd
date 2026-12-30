@@ -123,6 +123,7 @@ begin
     -- constants
     check("SFP0_TX_DISABLE_B", SFP0_TX_DISABLE_B, '1');
     check("pmod_a", pmod_a, X"00");
+    check("design ID", mon.parser_design_id, X"0002");
     check("memory_din", mon.parser_memory_din, X"00000000000000000000000000000000");
     check("ether_type", mon.eval_ether_type, X"3434");
     check("mff_version", mon.eval_mff_version, X"0002");

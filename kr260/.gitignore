@@ -5,6 +5,7 @@
 *.str
 *.log
 /create_prj.tcl
+/build_info*.xdc
 /create_prj_eval_latency.tcl
 *.edn
 .Xil
