@@ -67,7 +67,7 @@ To run the simulation tests (optional; `iverilog` and `ghdl` are required). `all
 (cd kr260 && make test)
 ```
 
-Build the two designs.
+Build the two designs. The git commit is embedded in the bitstreams, so commit the changes before building.
 
 ```bash
 (cd kr260 && make && make eval_latency)
@@ -78,6 +78,12 @@ Check the timing. Both WNS and WHS must be 0 or more.
 ```bash
 grep -m1 -A2 "WNS(ns)" kr260/prj/top_kr260.runs/impl_1/*_timing_summary_routed.rpt
 grep -m1 -A2 "WNS(ns)" kr260/prj_eval_latency/prj_eval_latency.runs/impl_1/*_timing_summary_routed.rpt
+```
+
+The build ID is in the header of the bitstream, as `UserID`. The first 7 digits are the commit, and the last digit is 1 if there were uncommitted changes.
+
+```bash
+head -c 200 kr260/prj/top_kr260.runs/impl_1/top_kr260.bit | strings | head -4
 ```
 
 ## 2. Check `top_kr260`
@@ -109,6 +115,14 @@ ping -c 4 $KR260_IP
 ```
 
 Expected: replies are received.
+
+Check the design and the version.
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+Expected: the design is `top_kr260`, and the build ID is the commit used for the build.
 
 ### 2.3 Control and transmission
 
@@ -183,6 +197,14 @@ ping -c 4 $KR260_IP
 ```
 
 Expected: ping gets replies, and the second command prints nothing.
+
+Check the design and the version.
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+Expected: the design is `top_kr260_mff_eval_latency`.
 
 ### 3.3 Single transmission
 

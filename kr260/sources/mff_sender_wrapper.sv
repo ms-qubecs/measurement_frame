@@ -44,7 +44,7 @@ module mff_sender_wrapper
     wire [15:0] ctrl_upl_round_unit;
     wire [47:0] ctrl_upl_target_dest_mac;
 
-    ctrl_upl_parser ctrl_upl_parser_i (
+    ctrl_upl_parser#(.DESIGN_ID(1)) ctrl_upl_parser_i (
 				       .clk  (clk),
 				       .reset(reset),
 

@@ -12,6 +12,7 @@ PACKET_BYTES = 32
 MEMORY_WORDS = 4096
 MAX_PAYLOAD_BYTES = 1000
 CLOCK_HZ = 250_000_000
+VERSION = bytes([0, 1, 0, 2, 0, 0, 0, 0]) + bytes.fromhex("FFFFFFFF") + bytes(4)  # top_kr260 0.2.0
 
 
 class MockKR260:
@@ -79,6 +80,9 @@ class MockKR260:
             value = self.counter()
             args = bytes(1) + value.to_bytes(8, "big") + bytes(4)
             message = f"get the internal counter value {value}"
+        elif command == "E10007":
+            data = VERSION
+            message = "get the version"
         else:
             return bytes.fromhex("E100FF") + bytes(29), f"undefined command {command}"
 

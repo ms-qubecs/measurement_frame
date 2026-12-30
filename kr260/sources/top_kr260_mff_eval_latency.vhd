@@ -351,6 +351,9 @@ architecture RTL of top_kr260_mff_eval_latency is
   end component eval_latency_sender;
 
   component ctrl_upl_parser
+    generic (
+      DESIGN_ID : integer := 1
+      );
     port (
       clk                : in  std_logic;
       reset              : in  std_logic;
@@ -908,7 +911,10 @@ begin
   mff_sender_base_src_mac_address <= MyMacAddr; -- same as the UDP IP
 
   -- UDP0: control packets
-  ctrl_upl_parser_i : ctrl_upl_parser port map(
+  ctrl_upl_parser_i : ctrl_upl_parser generic map(
+    DESIGN_ID => 2 -- top_kr260_mff_eval_latency
+    )
+  port map(
     clk   => clk250mhz,
     reset => sys_reset,
 

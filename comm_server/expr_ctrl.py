@@ -3,6 +3,11 @@ import struct
 
 import argparse
 
+DESIGN_NAMES = {
+    1: "top_kr260",
+    2: "top_kr260_mff_eval_latency",
+}
+
 class ExprCtrl:
 
     def __init__(self, host):
@@ -46,6 +51,18 @@ class ExprCtrl:
         data_word = mac_bytes + bytes(10)
         message = command_word + data_word
         self.send_recv(message)
+
+    def get_version(self):
+        """Return the design and the version as a dict, or None if E10007 is not supported."""
+        data = self.send_recv(bytes.fromhex("E10007") + bytes(29))
+        if data[0:3] != bytes.fromhex("E10017"):
+            return None
+        design_id, major, minor, patch = struct.unpack(">H3B", data[16:21])
+        return {
+            "design": DESIGN_NAMES.get(design_id, f"unknown ({design_id})"),
+            "version": f"{major}.{minor}.{patch}",
+            "build_id": data[24:28].hex(),
+        }
 
     def write_memory(self, addr, data):
         word0 = 0

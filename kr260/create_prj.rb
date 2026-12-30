@@ -1,4 +1,5 @@
 require './vivado_util.rb'
+require './build_info.rb'
 
 def main()
   dir="prj"
@@ -25,6 +26,13 @@ def main()
   vivado.add_sources(["./lib/e7udpip10G_independent_clk_with_user_ether_tx.edn"])
 
   vivado.add_constraints(["./sources/top_kr260.xdc"])
+
+  build_id = BuildInfo.build_id()
+  puts "build ID: #{build_id}"
+  BuildInfo.write_constraints("./build_info.xdc", build_id)
+  vivado.add_constraints(["./build_info.xdc"])
+  vivado.add_verilog_define({"BUILD_ID_HEX" => build_id})
+
   vivado.add_testbenchs([])
   vivado.add_ipcores(["./ipcores/clk_wiz_0.xci",
                       "./ipcores/config_memory.xci",

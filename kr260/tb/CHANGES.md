@@ -2,6 +2,14 @@
 
 新しい変更を上に書きます。
 
+## ctrl_upl_parser: 版の取得 (E10007)
+
+設計の種類、版番号、build ID を返すコマンド `E10007` を追加しました。
+
+- `tb_ctrl_upl_parser.sv`: 応答の内容を比較する。build ID は Makefile の `-DBUILD_ID_HEX` で与える
+- `tb_mff_sender_wrapper.sv`: 設計の種類が 1 で、build ID を与えないとき FFFFFFFF になることを確認する
+- `tb_top_kr260_mff_eval_latency.vhd`: 設計の種類が 2 であることを確認する
+
 ## mff_sender: 可変長のペイロード
 
 ペイロードを `num_info` x ceil(`num_qubits` / 8) バイト (1〜1000) の可変長にしました。

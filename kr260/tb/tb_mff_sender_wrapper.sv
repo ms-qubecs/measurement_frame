@@ -110,6 +110,10 @@ module tb_mff_sender_wrapper;
 	    check_eq("readback", host.reply[2][127:64], pattern(i));
 	end
 
+	// design ID = 1 (top_kr260), version, and the build ID when it is not given
+	command("GET_VERSION", {24'hE10007, 104'h0}, 0, 24'hE10017);
+	check_eq("version", host.reply[2], {16'd1, 8'd0, 8'd2, 8'd0, 24'h0, 32'hFFFFFFFF, 32'h0});
+
 	// kick before configuration (round_num = 0) sends nothing
 	command("SENDER_KICK", {24'hE10004, 104'h0}, 0, 24'hE10014);
 	check_frames(0, 0, 0);

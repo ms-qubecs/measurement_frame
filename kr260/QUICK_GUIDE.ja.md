@@ -67,7 +67,7 @@ UDP IP のネットリストは git に含まれないので、`kr260/lib/` に�
 (cd kr260 && make test)
 ```
 
-2 つの設計をビルドします。
+2 つの設計をビルドします。git のコミット番号が bit に入るので、変更をコミットしてからビルドしてください。
 
 ```bash
 (cd kr260 && make && make eval_latency)
@@ -78,6 +78,12 @@ UDP IP のネットリストは git に含まれないので、`kr260/lib/` に�
 ```bash
 grep -m1 -A2 "WNS(ns)" kr260/prj/top_kr260.runs/impl_1/*_timing_summary_routed.rpt
 grep -m1 -A2 "WNS(ns)" kr260/prj_eval_latency/prj_eval_latency.runs/impl_1/*_timing_summary_routed.rpt
+```
+
+bit の先頭には、build ID が `UserID` として入っています。先頭の 7 桁がコミット番号で、最後の 1 桁は未コミットの変更があると 1 です。
+
+```bash
+head -c 200 kr260/prj/top_kr260.runs/impl_1/top_kr260.bit | strings | head -4
 ```
 
 ## 2. `top_kr260` の確認
@@ -109,6 +115,14 @@ ping -c 4 $KR260_IP
 ```
 
 正常: 応答がある。
+
+設計と版を確認します。
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+正常: design が `top_kr260` で、build ID がビルドに使ったコミットと一致する。
 
 ### 2.3 制御と送信
 
@@ -183,6 +197,14 @@ ping -c 4 $KR260_IP
 ```
 
 正常: ping に応答があり、2 行目は何も表示しない。
+
+設計と版を確認します。
+
+```bash
+(cd comm_server && python3 show_version.py --ipaddr $KR260_IP)
+```
+
+正常: design が `top_kr260_mff_eval_latency` と出る。
 
 ### 3.3 単発送信
 

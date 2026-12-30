@@ -1,6 +1,13 @@
 `default_nettype none
 
-module ctrl_upl_parser
+// Set by create_prj*.rb. See build_info.rb
+`ifndef BUILD_ID_HEX
+ `define BUILD_ID_HEX ffffffff
+`endif
+
+module ctrl_upl_parser#(
+   parameter integer DESIGN_ID = 1 // 1: top_kr260, 2: top_kr260_mff_eval_latency
+   )
   (
    input wire clk,
    input wire reset,
@@ -35,6 +42,12 @@ module ctrl_upl_parser
    output reg [47:0] target_dest_mac
    );
 
+    // returned by E10007
+    localparam [7:0] VERSION_MAJOR = 8'd0;
+    localparam [7:0] VERSION_MINOR = 8'd2;
+    localparam [7:0] VERSION_PATCH = 8'd0;
+    localparam [31:0] BUILD_ID = 32'h`BUILD_ID_HEX;
+
     enum logic[7:0] {IDLE,
 		     RECV_DATA0,
 		     RECV_DATA1,
@@ -57,7 +70,8 @@ module ctrl_upl_parser
 		     CTRL_SET_MAC,
 		     CTRL_SENDER_KICK,
 		     CTRL_STOP_COUNTER,
-		     CTRL_GET_COUNTER
+		     CTRL_GET_COUNTER,
+		     CTRL_GET_VERSION
 		     } ctrl_mode;
 
     logic [63:0] internal_counter;
@@ -171,6 +185,9 @@ module ctrl_upl_parser
 		    end else if(UPLIn_Data[127:104] == 24'hE10006) begin // get internal counter value
 			ctrl_mode <= CTRL_GET_COUNTER;
 			state <= RECV_DATA1;
+		    end else if(UPLIn_Data[127:104] == 24'hE10007) begin // get design ID and version
+			ctrl_mode <= CTRL_GET_VERSION;
+			state <= RECV_DATA1;
 		    end else begin
 			ctrl_mode <= CTRL_NONE;
 			state <= RECV_DATA1;
@@ -251,6 +268,9 @@ module ctrl_upl_parser
 			UPLOut_Data[103:96] <= 0;
 			UPLOut_Data[95:32] <= internal_counter;
 			UPLOut_Data[31:0] <= 0;
+		    end else if(ctrl_mode == CTRL_GET_VERSION) begin
+			UPLOut_Data[127:104] <= 24'hE10017;
+			UPLOut_Data[103:0] <= 0;
 		    end else begin
 			UPLOut_Data[127:104] <= 24'hE100FF;
 			UPLOut_Data[103:0] <= 0;
@@ -282,6 +302,14 @@ module ctrl_upl_parser
 			UPLOut_Data <= 0;
 		    end else if(ctrl_mode == CTRL_GET_COUNTER) begin
 			UPLOut_Data <= 0;
+		    end else if(ctrl_mode == CTRL_GET_VERSION) begin
+			UPLOut_Data[127:112] <= DESIGN_ID[15:0];
+			UPLOut_Data[111:104] <= VERSION_MAJOR;
+			UPLOut_Data[103:96] <= VERSION_MINOR;
+			UPLOut_Data[95:88] <= VERSION_PATCH;
+			UPLOut_Data[87:64] <= 0;
+			UPLOut_Data[63:32] <= BUILD_ID;
+			UPLOut_Data[31:0] <= 0;
 		    end else begin
 			UPLOut_Data <= 0;
 		    end

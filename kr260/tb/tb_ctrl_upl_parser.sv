@@ -19,7 +19,7 @@ module tb_ctrl_upl_parser;
     wire [15:0] device_id, num_qubits, round_num, qubit_id, num_info, round_unit;
     wire [47:0] target_dest_mac;
 
-    ctrl_upl_parser dut
+    ctrl_upl_parser#(.DESIGN_ID(7)) dut
       (
        .clk(clk), .reset(reset),
        .UPLIn_Request(UPLIn_Request), .UPLIn_Enable(UPLIn_Enable),
@@ -145,6 +145,10 @@ module tb_ctrl_upl_parser;
 	    check_eq("no kick yet", num_kick, 0);
 	    run("SENDER_KICK", {24'hE10004, 104'h0}, 0, {24'hE10014, 104'h0}, 0);
 	    check_eq("dummy_sender_kick", num_kick, 1);
+
+	    // design ID, version, and BUILD_ID_HEX set by Makefile
+	    run("GET_VERSION", {24'hE10007, 104'h0}, 0, {24'hE10017, 104'h0},
+		{16'd7, 8'd0, 8'd2, 8'd0, 24'h0, 32'h1234ABC1, 32'h0});
 
 	    run("UNKNOWN", {24'hABCDEF, 104'h0}, 0, {24'hE100FF, 104'h0}, 0);
 

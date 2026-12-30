@@ -37,6 +37,7 @@ All offsets and sizes in this document are in bytes. `[a:b]` denotes the range f
 | `E10004` | `E10014` | Start transmission (kick) |
 | `E10005` | `E10015` | Stop the internal counter |
 | `E10006` | `E10016` | Get the internal counter value |
+| `E10007` | `E10017` | Get the design ID and the version |
 | Others | `E100FF` | Undefined command |
 
 ## Set operating parameters (`E10002`)
@@ -139,6 +140,20 @@ Stops the internal counter. The value is held until the next kick.
 ### Get the internal counter value (`E10006`)
 
 [4:12] of the response `E10016` contains the 64-bit counter value (number of clock cycles).
+
+### Get the design ID and the version (`E10007`)
+
+[16:32] of the response `E10017` contains the following. This is also supported by the latency evaluation design. Bitstreams older than 0.2.0 return `E100FF`.
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 16 | 2 | design_id | 1: `top_kr260`, 2: `top_kr260_mff_eval_latency` |
+| 18 | 3 | version | Major, minor, and patch, 1 byte each |
+| 21 | 3 | reserved | 0 |
+| 24 | 4 | build_id | Upper 7 hexadecimal digits: git commit. The last digit: 0 if built from the commit, 1 if there were uncommitted changes. `FFFFFFFF` if unknown |
+| 28 | 4 | reserved | 0 |
+
+The same build_id is set to USERCODE (UserID) of the bitstream.
 
 ### Global reset (`E00000`)
 

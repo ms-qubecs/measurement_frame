@@ -49,7 +49,7 @@ $ make clean
 |---|---|---|
 | `tb_resetgen` | `resetgen.v` | 電源投入時のリセット、解除までのクロック数 (`RESET_NUM`+2)、`reset_n` による再リセットとカウントのやり直し |
 | `tb_config_memory_wrapper` | `config_memory_wrapper.v` | メモリが 0 のときのデフォルト値、一部だけ設定した場合、全 8 ポートと VERSION の読み込み、リセット後の値の保持 |
-| `tb_ctrl_upl_parser` | `ctrl_upl_parser.sv` | 全コマンド (E00000, E10000〜E10006) と未知コマンドの応答、出力信号、副作用がないこと、内部カウンタの開始・停止・再開の値、応答 ack の遅延 |
+| `tb_ctrl_upl_parser` | `ctrl_upl_parser.sv` | 全コマンド (E00000, E10000〜E10007) と未知コマンドの応答、出力信号、副作用がないこと、内部カウンタの開始・停止・再開の値、応答 ack の遅延 |
 | `tb_dummy_sender_frame_fifo` | `dummy_sender_frame_fifo.sv` | FWFT 動作、順序、full/empty、full 時の書き込み破棄、ランダムな同時読み書き、リセットによる破棄 |
 | `tb_dummy_sender_storage` | `dummy_sender_storage.sv` | 両ポート・別クロックでの全 2048 ワードの読み書き、読み出しレイテンシ 2、write_first、`ena` |
 | `tb_mff_sender_storage` | `mff_sender_storage.sv` | 全 4096 ワードの読み書き、任意のアドレスからの連続 2 ワードの毎サイクル読み出しと折り返し、読み出しレイテンシ 2 |
