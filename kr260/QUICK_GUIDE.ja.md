@@ -124,8 +124,6 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 (cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC)
 ```
 
-全 128 ワードを確認するときは、`--num 128` を付け、tcpdump の `-c 8` を `-c 128` に変えます。
-
 正常:
 
 - 端末 A: 8 行すべて `OK` で、最後に `PASSED` と出る
@@ -139,8 +137,14 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 | `0x10` | Step ID | 0〜7 の連番 |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
 | `0x20` | Info bits | 1 |
-| `0x24` | データ | `0101...`、`0202...`、…、`0808...` の順 |
+| `0x24` | データ | `0001 0001 0001 0001`、`0002 0002 0002 0002`、…、`0008 0008 0008 0008` の順 |
 | `0x2c` | 時刻カウンタ (250 MHz) | フレームごとに 255 (`0xff`) 増える |
+
+最長のペイロード (1000 バイト) を確認するときは、コマンドを次に変え、tcpdump の `-c 8` を `-c 32` に変えます。長さは 1044 です。
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC --num-qubits 8000 --num 32 | tail -3)
+```
 
 ## 3. `top_kr260_mff_eval_latency` の確認
 

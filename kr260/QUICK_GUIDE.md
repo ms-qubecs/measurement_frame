@@ -124,8 +124,6 @@ In terminal A, write 8 words, read them back and compare them, and then send 8 f
 (cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC)
 ```
 
-To check all the 128 words, add `--num 128`, and change `-c 8` of tcpdump to `-c 128`.
-
 Expected:
 
 - Terminal A: all 8 lines show `OK`, and `PASSED` is shown at the end
@@ -139,8 +137,14 @@ Expected:
 | `0x10` | Step ID | 0 to 7, consecutive |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
 | `0x20` | Info bits | 1 |
-| `0x24` | Data | `0101...`, `0202...`, ..., `0808...` in this order |
+| `0x24` | Data | `0001 0001 0001 0001`, `0002 0002 0002 0002`, ..., `0008 0008 0008 0008` in this order |
 | `0x2c` | Tick counter (250 MHz) | Increases by 255 (`0xff`) per frame |
+
+To check the longest payload (1000 bytes), replace the command with this, and change `-c 8` of tcpdump to `-c 32`. The length is 1044.
+
+```bash
+(cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC --num-qubits 8000 --num 32 | tail -3)
+```
 
 ## 3. Check `top_kr260_mff_eval_latency`
 

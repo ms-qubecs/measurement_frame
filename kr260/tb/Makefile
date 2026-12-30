@@ -16,6 +16,7 @@ SV_TBS := tb_resetgen \
 	  tb_ctrl_upl_parser \
 	  tb_dummy_sender_frame_fifo \
 	  tb_dummy_sender_storage \
+	  tb_mff_sender_storage \
 	  tb_eval_latency_sender \
 	  tb_mff_receiver \
 	  tb_mff_sender_etherout \

@@ -5,14 +5,14 @@ module dummy_sender_storage
    input  wire        clka,
    input  wire        ena,
    input  wire [0:0]  wea,
-   input  wire [6:0]  addra,
+   input  wire [10:0] addra,
    input  wire [63:0] dina,
    output wire [63:0] douta,
 
    input  wire        clkb,
    input  wire        enb,
    input  wire [0:0]  web,
-   input  wire [6:0]  addrb,
+   input  wire [10:0] addrb,
    input  wire [63:0] dinb,
    output wire [63:0] doutb
    );
@@ -408,8 +408,8 @@ module dummy_sender_storage
    // Xilinx Parameterized Macro, version 2024.2
 
    xpm_memory_tdpram #(
-      .ADDR_WIDTH_A(7),               // DECIMAL
-      .ADDR_WIDTH_B(7),               // DECIMAL
+      .ADDR_WIDTH_A(11),              // DECIMAL
+      .ADDR_WIDTH_B(11),              // DECIMAL
       .AUTO_SLEEP_TIME(0),            // DECIMAL
 // | Or to enable word-wide writes on port A, specify the same value as for WRITE_DATA_WIDTH_A.                          |
       .BYTE_WRITE_WIDTH_A(64),        // DECIMAL
@@ -426,7 +426,7 @@ module dummy_sender_storage
       .MEMORY_OPTIMIZATION("true"),   // String
       .MEMORY_PRIMITIVE("auto"),      // String
 // | Specify the total memory array size, in bits.                                                                       |
-      .MEMORY_SIZE(8192),             // DECIMAL (* (expt 2 7) 64)8192
+      .MEMORY_SIZE(131072),           // DECIMAL (* (expt 2 11) 64)131072
       .MESSAGE_CONTROL(0),            // DECIMAL
       .RAM_DECOMP("auto"),            // String
       .READ_DATA_WIDTH_A(64),         // DECIMAL

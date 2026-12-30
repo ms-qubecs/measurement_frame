@@ -64,7 +64,21 @@ Response: E1 00 12 00 00 00 00 00 00 00 00 00 00 00 00 00
           00 00 00 40 00 04 00 00 00 01 00 00 00 00 00 00
 ```
 
-The data part of transmitted frames is always 64 bits, regardless of `num_qubits` and `num_info`. These parameters change only the values in the MFF header.
+The payload length of transmitted frames is `num_info` x ceil(`num_qubits` / 8) bytes, as specified in MFF. It must be 1 to 1000 bytes. Otherwise, nothing is sent by a kick, although the responses are returned as usual.
+
+The parameters `num_qubits` and `num_info` changed during transmission are applied from the next kick.
+
+### Transmitted frames
+
+| Offset | Size | Description |
+|---:|---:|---|
+| 0 | 36 | MFF header |
+| 36 | N | Measurement data payload (N = `num_info` x ceil(`num_qubits` / 8)) |
+| 36 + N | 0-7 | Zeros up to a multiple of 8 bytes from the start of the payload |
+| 36 + 8W | 8 | Tick counter (250 MHz), where W = ceil(N / 8) |
+| 44 + 8W | | Zeros up to 64 bytes, if the frame is shorter |
+
+The tick counter is the value when the frame starts to be sent, plus 3 cycles, regardless of the payload length.
 
 ## Set the destination MAC address (`E10003`)
 
@@ -85,7 +99,7 @@ Reads or writes the values sent in the data part of transmitted frames.
 |---:|---:|---|---|
 | 0 | 3 | command | `E1 00 01` |
 | 3 | 1 | reserved | 0 |
-| 4 | 4 | memory_addr | Word address (only the lower 7 bits are valid, 0-127) |
+| 4 | 4 | memory_addr | Word address (only the lower 12 bits are valid, 0-4095) |
 | 8 | 4 | write_flag | 1: write, 0: read (only the least significant bit is valid) |
 | 12 | 4 | reserved | 0 |
 | 16 | 8 | data | Write data (0 for reads) |
@@ -96,7 +110,13 @@ In the response, the command is `E10011`, and the address and write_flag are ret
 - Write: [16:32] of the request is returned as is. This includes [24:32], although it is not stored in the memory.
 - Read: [16:24] is the read data. [24:32] is invalid.
 
-Each memory word is 64 bits. Each kick starts from address 0 and sends one word per frame. If `round_num` exceeds 128, the address wraps around to 0.
+Each memory word is 64 bits, and the memory has 4096 words. Each kick starts from address 0. A frame uses W = ceil(N / 8) successive words, where N is the payload length in bytes, so the n-th frame (n = 0, 1, ...) is read from the address n x W. The payload is stored from the most significant byte of the first word. If N is not a multiple of 8, the rest of the last word is ignored, and the next frame starts from the next word.
+
+For example, with `num_qubits` = 100 and `num_info` = 3, N is 39 bytes and W is 5. The frames use the addresses 0-4, 5-9, 10-14, and so on.
+
+If `round_num` x W exceeds 4096, the address wraps around to 0, and the same data are sent again.
+
+The memory is read when each frame is sent. Do not write the memory during transmission, because the data of the frames not sent yet are changed.
 
 ## Commands without arguments
 
@@ -140,9 +160,8 @@ expr = ExprCtrl("10.3.0.240")
 expr.set_mac_address("02:00:00:00:00:01")  # change to the MAC address of the receiver
 expr.set_config_data(device_id=0, num_qubits=64, round_num=4,
                      qubit_id=0, num_info=1, round_unit=0)
-for addr in range(4):
-    # only the upper 64 bits are valid
-    expr.write_memory(addr, 0x0123456789ABCDEF << 64)
+# payloads of 4 frames, num_info * ceil(num_qubits / 8) = 8 bytes each
+expr.write_frames([bytes.fromhex("0123456789ABCDEF")] * 4)
 expr.set_kick()
 ```
 
