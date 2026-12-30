@@ -158,3 +158,6 @@ The following values are set from the Vivado VIO.
 
 - `wait_const`
 - `sender_measure_wait_const`: number of wait cycles that determines the interval between frame generations within the same kick
+- `network_override_*`: IP address, netmask, gateway, target IP address, and MAC address of the KR260. They replace the default values while `network_override_en` is 1
+
+The source MAC address of MFF frames is the MAC address of the KR260 (`00:1b:1a:ff:ff:00` by default), which is also used for UDP.

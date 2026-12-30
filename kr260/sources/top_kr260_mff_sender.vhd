@@ -838,7 +838,7 @@ begin
   
   --mff_sender_wait_const <= X"0100";
   --sender_measure_wait_const <= X"00fa";
-  mff_sender_base_src_mac_address <= X"FCE498100001"; -- 48'hFC_E4_98_10_00_01
+  mff_sender_base_src_mac_address <= MyMacAddr; -- same as the UDP IP
 
   pUdp0Send_Data       <= mff_sender_out_data;
   pUdp0Send_Request    <= mff_sender_out_req;

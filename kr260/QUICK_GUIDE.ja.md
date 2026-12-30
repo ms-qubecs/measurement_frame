@@ -6,7 +6,7 @@
 - **端末B**: tcpdump 用 (止めるときは Ctrl+C)
 - **Tcl Console**: Vivado (GUI) の下部にある Tcl Console
 
-必要なもの: Vivado 2024.2.2、Ruby、Python 3、tcpdump、10G NIC のある PC、SFP+ ケーブル、JTAG (USB) 接続。
+必要なもの: Vivado 2024.2.2、Ruby、Python 3、tcpdump、CMake と C/C++ コンパイラ (手順 3.5 用)、10G NIC のある PC、SFP+ ケーブル、JTAG (USB) 接続。
 Vivado と 10G NIC が別の PC にある場合は、手順 1 と Tcl Console だけを Vivado の PC で実行します。
 
 ## 0. 準備
@@ -59,6 +59,12 @@ UDP IP のネットリストは git に含まれないので、`kr260/lib/` に�
 
 ```bash
 (cd kr260/lib && md5sum -c *.md5)
+```
+
+シミュレーションのテストを実行します (任意。`iverilog` と `ghdl` が必要)。`all testbenches passed` と出れば正常です。
+
+```bash
+(cd kr260 && make test)
 ```
 
 2 つの設計をビルドします。
@@ -128,7 +134,7 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 | 位置 (バイト) | 内容 | 期待値 |
 |---|---|---|
 | `0x00` | 宛先 MAC | `$NIC_MAC` |
-| `0x06` | 送信元 MAC | `fce4 9810 0001` |
+| `0x06` | 送信元 MAC | `001b 1aff ff00` |
 | `0x0c` | EtherType, Version | `3434 0002` |
 | `0x10` | Step ID | 0〜7 の連番 |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
@@ -237,6 +243,56 @@ sudo timeout 3 tcpdump -i $NIC -e -nn ether proto 0x3434
 | 14 | 1 の間、連続送信 |
 | 13:0 | 連続送信の間隔 (`gap_value`)。ペイロード 32 バイトなら周期は `gap_value` + 9 サイクル (1 サイクル = 4 ns) |
 
+### 3.5 往復遅延
+
+PC がフレームを送り返し、ILA が受信時の時刻カウンタと一緒に記録します。フレーム内の時刻カウンタとの差が往復遅延です。PC の処理時間も含みます。
+
+端末 A で、折り返しのプログラムをビルドします。
+
+```bash
+cmake -S . -B build && cmake --build build -j --target ethernet_reflector
+```
+
+端末 B で起動します。MFF フレームを、MAC アドレスだけ書き換えて送信元に返します。
+
+```bash
+sudo ./build/ethernet_reflector -v $NIC
+```
+
+ILA で、戻ってくるフレームを待ちます (Tcl Console)。
+
+```tcl
+set ila [get_hw_ilas -of_objects [current_hw_device] -filter {CELL_NAME =~ "*ila_ether_snoop_i*"}]
+set_property CONTROL.TRIGGER_POSITION 16 $ila
+set_property TRIGGER_COMPARE_VALUE eq128'hXXXX3434XXXXXXXXXXXXXXXXXXXXXXXX [get_hw_probes pEther_Snoop_Data -of_objects $ila]
+run_hw_ila $ila
+```
+
+1 フレーム送り、波形を表示します (Tcl Console)。
+
+```tcl
+kick
+wait_on_hw_ila -timeout 1 $ila
+display_hw_ila_data [upload_hw_ila_data $ila]
+```
+
+正常: 端末 B に `length:68` の行が出て、ILA がトリガする。
+
+波形から次の値を読みます。トリガの位置はフレームの 2 ビート目です (フレームの間は `pEther_Snoop_Enable` が 1)。
+
+| 値 | 読む場所 |
+|---|---|
+| `rx` | 1 ビート目の `tick_counter` |
+| `tx` | 3 ビート目の `pEther_Snoop_Data[47:0]` と、4 ビート目の `[127:112]` をつなげた 64 ビット |
+
+`0x0` の部分にそれぞれの値を入れて、遅延を計算します (端末 A)。
+
+```bash
+python3 -c 'rx, tx = 0x0, 0x0; print((rx - tx) * 4, "ns")'
+```
+
+折り返しは Ctrl+C で止めます。表示の分だけ次のフレームの処理が遅れるので、評価のときは `-v` を外します。
+
 ## 困ったとき
 
 | 症状 | 確認すること |
@@ -245,6 +301,7 @@ sudo timeout 3 tcpdump -i $NIC -e -nn ether proto 0x3434
 | ping に応答がない | SFP+ の接続、`ip addr show $NIC`、`ip neigh show $KR260_IP` |
 | `Timeout` の後に `UnboundLocalError` が出る | KR260 から応答がない。ping、`$KR260_IP`、PC のファイアウォール |
 | 制御は通るがフレームが見えない | tcpdump の `$NIC`、設定した `$NIC_MAC`。遅延評価設計では、書き込み後に 3.2 を実行したか |
-| VIO が見つからない | `.ltx` が `.bit` と同じビルドのものか |
+| VIO や ILA が見つからない | `.ltx` が `.bit` と同じビルドのものか |
+| 3.5 で ILA がトリガしない | 折り返しのプログラムにフレームが表示されるか。表示されるなら、tcpdump でフレームの送信元 MAC が `001b 1aff ff00` か |
 
 パケットの詳細は [KR260 Control Packet Format](../docs/kr260_control_packet_format.md) と [Measurement Frame Format](../docs/measurement_frame_format.md) を参照してください。

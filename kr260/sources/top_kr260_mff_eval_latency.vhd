@@ -13,7 +13,9 @@ use ieee.numeric_std.all;
 --   probe_out0[15:0]: num_of_bytes, payload length in bytes (24 is used if less than 24)
 --   probe_out1[15]  : kick, a frame is sent at the rising edge
 --   probe_out1[14]  : repeat_run, frames are sent repeatedly while 1
---   probe_out1[13:0]: gap_value, interval of frames in repeat_run (gap_value + 1 cycles)
+--   probe_out1[13:0]: gap_value, gap_value + 1 cycles from the end of a frame to the next request
+--                     in repeat_run. The period of frames also includes the time to send a frame:
+--                     gap_value + 9 cycles for 32-byte payload (measured on KR260)
 entity top_kr260_mff_eval_latency is
   port(
     gt_rxp_in : in std_logic;
@@ -903,7 +905,7 @@ begin
     ether_out_ack  => mff_sender_ether_out_ack
     );
 
-  mff_sender_base_src_mac_address <= X"FCE498100001"; -- 48'hFC_E4_98_10_00_01
+  mff_sender_base_src_mac_address <= MyMacAddr; -- same as the UDP IP
 
   -- UDP0: control packets
   ctrl_upl_parser_i : ctrl_upl_parser port map(

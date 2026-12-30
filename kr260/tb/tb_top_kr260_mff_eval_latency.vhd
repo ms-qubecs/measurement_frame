@@ -124,7 +124,6 @@ begin
     check("SFP0_TX_DISABLE_B", SFP0_TX_DISABLE_B, '1');
     check("pmod_a", pmod_a, X"00");
     check("memory_din", mon.parser_memory_din, X"00000000000000000000000000000000");
-    check("source_addr", mon.eval_source_addr, X"FCE498100001");
     check("ether_type", mon.eval_ether_type, X"3434");
     check("mff_version", mon.eval_mff_version, X"0002");
     check("device_id", mon.eval_device_id, X"00000000");
@@ -172,6 +171,7 @@ begin
     -- network settings: config memory, and override by VIO
     check("config memory: ip", mon.my_ip, CONFIG_IP);
     check("config memory: mac", mon.my_mac, CONFIG_MAC);
+    check("config memory: source_addr", mon.eval_source_addr, CONFIG_MAC);
     stim.vio_override_en <= '1';
     wait for 20 ns;
     check("override: ip", mon.my_ip, OVERRIDE_IP);
@@ -179,6 +179,7 @@ begin
     check("override: gateway", mon.my_gateway, OVERRIDE_GATEWAY);
     check("override: target", mon.my_target, OVERRIDE_TARGET);
     check("override: mac", mon.my_mac, OVERRIDE_MAC);
+    check("override: source_addr", mon.eval_source_addr, OVERRIDE_MAC);
 
     -- tick_counter is incremented at 250MHz (4ns)
     tick := unsigned(mon.eval_tick_counter);

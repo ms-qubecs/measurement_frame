@@ -1,8 +1,18 @@
 # dummy syndrome generator on KR260
 
+See [QUICK_GUIDE.md](QUICK_GUIDE.md) ([Japanese](QUICK_GUIDE.ja.md)) for the steps from building the designs to checking them on the board.
+
 ## Environment
 
 - Vivado 2024.2.2
+
+## Test
+
+The testbenches run with Icarus Verilog and GHDL, without Vivado. See [tb/README.md](tb/README.md) (in Japanese).
+
+```
+$ make test
+```
 
 ## Build
 

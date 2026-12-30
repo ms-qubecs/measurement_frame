@@ -119,6 +119,7 @@ begin
       check(name & ": VIO gateway", mon.vio_gateway, gateway);
       check(name & ": VIO target", mon.vio_target, target);
       check(name & ": VIO mac", mon.vio_mac, mac);
+      check(name & ": source MAC address of MFF", mon.sender_src_mac, mac);
     end procedure;
 
   begin
@@ -133,7 +134,6 @@ begin
     check("pmod_a", pmod_a, X"00");
     check("UDP port 0", mon.my_port0, X"4000");
     check("UDP port 1", mon.my_port1, X"4001");
-    check("source MAC address", mon.sender_src_mac, X"FCE498100001");
     check("gt_loopback", mon.xxv_loopback, "000");
     check("txoutclksel", mon.xxv_txoutclksel, "101");
     check("rxoutclksel", mon.xxv_rxoutclksel, "101");

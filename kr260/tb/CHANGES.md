@@ -2,6 +2,12 @@
 
 新しい変更を上に書きます。
 
+## MFF の送信元 MAC アドレス
+
+`top_kr260` と `top_kr260_mff_eval_latency` の MFF の送信元は、UDP IP の MAC アドレス (`MyMacAddr`、初期値 00:1B:1A:FF:FF:00) と同じです。VIO で変更すると、MFF の送信元も変わります。
+
+`tb_top_kr260.vhd` と `tb_top_kr260_mff_eval_latency.vhd` は、初期値と VIO で変更した値の両方で確認します。
+
 ## eval_latency_sender: フレーム長の確認
 
 UDP IP に渡す長さは、FCS を含まない 36 + ペイロード長です。
@@ -152,7 +158,7 @@ UDP のポート 0 とポート 1 は、どちらもループバックです (�
 | フィールド | 値 |
 |---|---|
 | 宛先 MAC アドレス | generic の `DESTINATION_ADDR` (デフォルトはブロードキャスト)。上記の変更で `E10003` による設定に変更 |
-| 送信元 MAC アドレス | FC:E4:98:10:00:01 (`top_kr260` と同じ) |
+| 送信元 MAC アドレス | `top_kr260` と同じ。上記の変更で UDP IP の MAC アドレスに変更 |
 | step ID | リセット後 0 から、1 フレームごとに 1 増える |
 | device ID, #. of Information bits | 0, 1 |
 | #. of Qubits | `num_of_bytes` x 8 |

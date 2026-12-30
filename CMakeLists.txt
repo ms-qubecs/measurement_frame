@@ -32,6 +32,12 @@ add_executable(ethernet_sender
 )
 target_include_directories(ethernet_sender PRIVATE ${CMAKE_SOURCE_DIR}/sources)
 
+add_executable(ethernet_reflector
+  sources/ethernet_reflector.c
+  $<TARGET_OBJECTS:core_obj>
+)
+target_include_directories(ethernet_reflector PRIVATE ${CMAKE_SOURCE_DIR}/sources)
+
 add_executable(measurement_frame_sender
   sources/measurement_frame_sender.c
   $<TARGET_OBJECTS:core_obj>

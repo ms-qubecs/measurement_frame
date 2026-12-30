@@ -6,7 +6,7 @@ Copy and paste the commands from top to bottom. The first half checks the sender
 - **Terminal B**: for tcpdump (press Ctrl+C to stop it)
 - **Tcl Console**: the Tcl Console at the bottom of the Vivado GUI
 
-Requirements: Vivado 2024.2.2, Ruby, Python 3, tcpdump, a PC with a 10G NIC, an SFP+ cable, and a JTAG (USB) connection.
+Requirements: Vivado 2024.2.2, Ruby, Python 3, tcpdump, CMake and a C/C++ compiler (for step 3.5), a PC with a 10G NIC, an SFP+ cable, and a JTAG (USB) connection.
 If Vivado and the 10G NIC are on different PCs, run only step 1 and the Tcl Console commands on the Vivado PC.
 
 ## 0. Preparation
@@ -59,6 +59,12 @@ The netlist of the UDP IP is not included in git. Put it in `kr260/lib/`, and th
 
 ```bash
 (cd kr260/lib && md5sum -c *.md5)
+```
+
+To run the simulation tests (optional; `iverilog` and `ghdl` are required). `all testbenches passed` is expected.
+
+```bash
+(cd kr260 && make test)
 ```
 
 Build the two designs.
@@ -128,7 +134,7 @@ Expected:
 | Offset (bytes) | Field | Expected value |
 |---|---|---|
 | `0x00` | Destination MAC | `$NIC_MAC` |
-| `0x06` | Source MAC | `fce4 9810 0001` |
+| `0x06` | Source MAC | `001b 1aff ff00` |
 | `0x0c` | EtherType, Version | `3434 0002` |
 | `0x10` | Step ID | 0 to 7, consecutive |
 | `0x18` | Device ID, Qubits | 0, `0x40` |
@@ -237,6 +243,56 @@ Meaning of `vio_sender_ctrl`:
 | 14 | Frames are sent continuously while this is 1 |
 | 13:0 | Interval of continuous transmission (`gap_value`). With a 32-byte payload, the period is `gap_value` + 9 cycles (1 cycle = 4 ns) |
 
+### 3.5 Round-trip latency
+
+The PC sends the frame back, and the ILA records it with the tick counter at the reception. The latency is the difference from the tick counter in the frame. It includes the processing time of the PC.
+
+Build the reflector in terminal A.
+
+```bash
+cmake -S . -B build && cmake --build build -j --target ethernet_reflector
+```
+
+Start it in terminal B. It sends back each MFF frame to its source, changing only the MAC addresses.
+
+```bash
+sudo ./build/ethernet_reflector -v $NIC
+```
+
+Wait for a returned frame with the ILA (Tcl Console).
+
+```tcl
+set ila [get_hw_ilas -of_objects [current_hw_device] -filter {CELL_NAME =~ "*ila_ether_snoop_i*"}]
+set_property CONTROL.TRIGGER_POSITION 16 $ila
+set_property TRIGGER_COMPARE_VALUE eq128'hXXXX3434XXXXXXXXXXXXXXXXXXXXXXXX [get_hw_probes pEther_Snoop_Data -of_objects $ila]
+run_hw_ila $ila
+```
+
+Send a frame, and show the waveform (Tcl Console).
+
+```tcl
+kick
+wait_on_hw_ila -timeout 1 $ila
+display_hw_ila_data [upload_hw_ila_data $ila]
+```
+
+Expected: terminal B shows a line with `length:68`, and the ILA is triggered.
+
+Read these values in the waveform. The trigger is at the 2nd beat of the frame (`pEther_Snoop_Enable` is 1 during the frame).
+
+| Value | Where to read |
+|---|---|
+| `rx` | `tick_counter` at the 1st beat |
+| `tx` | `pEther_Snoop_Data[47:0]` at the 3rd beat, followed by `[127:112]` at the 4th beat (64 bits in total) |
+
+Put the values into the `0x0`s, and calculate the latency (terminal A).
+
+```bash
+python3 -c 'rx, tx = 0x0, 0x0; print((rx - tx) * 4, "ns")'
+```
+
+Stop the reflector with Ctrl+C. Remove `-v` for evaluation, because printing delays the following frames.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -245,6 +301,7 @@ Meaning of `vio_sender_ctrl`:
 | No reply to ping | SFP+ connection, `ip addr show $NIC`, `ip neigh show $KR260_IP` |
 | `UnboundLocalError` after `Timeout` | The KR260 is not replying. Check ping, `$KR260_IP`, and the firewall of the PC |
 | Control works, but no frames are captured | `$NIC` given to tcpdump, and `$NIC_MAC`. For the latency evaluation design, whether step 3.2 was run after programming |
-| The VIO is not found | Whether the `.ltx` is from the same build as the `.bit` |
+| The VIO or the ILA is not found | Whether the `.ltx` is from the same build as the `.bit` |
+| The ILA is not triggered in 3.5 | Whether the reflector shows the frame. If so, whether the source MAC of the frame is `001b 1aff ff00` in tcpdump |
 
 See [KR260 Control Packet Format](../docs/kr260_control_packet_format.md) and [Measurement Frame Format](../docs/measurement_frame_format.md) for details of the packets.
