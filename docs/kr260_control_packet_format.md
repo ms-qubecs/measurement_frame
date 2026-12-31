@@ -88,7 +88,11 @@ If `debug_tick` is 1, the step ID (8 bytes from the offset 16) is replaced as fo
 | 16 | 4 | Lower 32 bits of the tick counter (250 MHz) when the frame starts to be sent, plus 1 cycle |
 | 20 | 4 | Lower 32 bits of the step ID |
 
-The tick counter is not reset by a kick, and it wraps around in about 17.2 seconds. Calculate intervals modulo 2^32.
+The lower 32 bits of the tick counter wrap around in about 17.2 seconds. Calculate intervals modulo 2^32.
+
+The tick counter is different from the internal counter read by `E10006`. It always runs, and it is not reset by `E10004` nor stopped by `E10005`.
+
+In `comm_server/expr_ctrl.py`, use `set_config_data(..., debug_tick=True)`.
 
 Use this mode only for debugging. The step ID is not valid as MFF, so do not connect a decoder.
 
@@ -228,6 +232,8 @@ If `num_info` is 2 or more, pack each information bit separately, and concatenat
 In `top_kr260_mff_eval_latency`, only `E10003` affects the transmitted frames. It must be set first, because nothing is sent while the destination MAC address is 0.
 
 The other commands return the responses described above, but have no effect on the frames: transmission is started from the Vivado VIO, not by `E10004`. The memory is not implemented, and reads by `E10001` return 0. The internal counter works, but `E10004` resets it without sending frames.
+
+The first 8 bytes of the payload (the offset 36) are the 64-bit tick counter (250 MHz) when the frame starts to be sent, to measure the latency. `debug_tick` has no effect.
 
 ## Parameters not configurable by packets
 
