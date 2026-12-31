@@ -166,6 +166,17 @@ sudo tcpdump -i $NIC -e -nn -xx -c 8 ether proto 0x3434
 
 メモリの読み書きは、3 秒待っても応答がなければ、最大 3 回まで再送します。`Timeout` と `Retry 1/3` が出ても、最後が `PASSED` なら正常です。
 
+tcpdump で受信したフレームが欠けるときは、VIO の `sender_measure_wait_const` でフレームの間隔を広げます。間隔は (設定値 + 5) x 4 ns で、初期値の `00FA` では約 1.02 us、`0FA0` では約 16 us です。例えば、受信側が 1 GbE のときは、1000 バイトのペイロードを初期値の間隔で続けて受信できません。Tcl Console で次を実行してから、もう一度送ります。
+
+```tcl
+set p [get_hw_probes sender_measure_wait_const -of_objects [get_hw_vios]]
+set_property OUTPUT_VALUE_RADIX HEX $p
+set_property OUTPUT_VALUE 0FA0 $p
+commit_hw_vio $p
+```
+
+確認が終わったら、`00FA` に戻します。bit を書き込み直しても初期値に戻ります。
+
 ## 3. `top_kr260_mff_eval_latency` の確認
 
 ### 3.1 書き込み (Tcl Console)
@@ -333,6 +344,7 @@ python3 -c 'rx, tx = 0x0, 0x0; print((rx - tx) * 4, "ns")'
 | ping に応答がない | SFP+ の接続、`ip addr show $NIC`、`ip neigh show $KR260_IP` |
 | `Timeout` の後に `UnboundLocalError` が出る | KR260 から応答がない (メモリの読み書きでは、3 回再送しても応答がない)。ping、`$KR260_IP`、PC のファイアウォール |
 | 制御は通るがフレームが見えない | tcpdump の `$NIC`、設定した `$NIC_MAC`。遅延評価設計では、書き込み後に 3.2 を実行したか |
+| フレームの一部が欠ける | 受信側の速度。2.3 のとおり `sender_measure_wait_const` で間隔を広げる |
 | VIO や ILA が見つからない | `.ltx` が `.bit` と同じビルドのものか |
 | 3.5 で ILA がトリガしない | 折り返しのプログラムにフレームが表示されるか。表示されるなら、tcpdump でフレームの送信元 MAC が `001b 1aff ff00` か |
 
