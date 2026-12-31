@@ -74,11 +74,22 @@ def load_record(code_distance, num_rounds, initial_state, begin, end, mapping, v
     return result
 
 def pack_bitvector(bits):
-    bits = bits + [0]*(8-len(bits)) # padding to align 8bit
+    bits = bits + [0]*(-len(bits) % 8) # padding to align 8bit
     result = [
         int("".join(map(str, bits[i:i+8])), 2) for i in range(0, len(bits), 8)
     ]
     return result
+
+def write_records(expr, result):
+    """Write the bit vectors of all rounds to the memory of KR260.
+
+    Each round is the payload of a frame. Return the number of the written words.
+    """
+    payloads = [bytes(qubits_bytevector)
+                for qubits_bytevector_rounds in result
+                for qubits_bytevector in qubits_bytevector_rounds]
+    expr.write_frames(payloads)
+    return sum((len(payload) + 7) // 8 for payload in payloads)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -109,18 +120,8 @@ if __name__ == "__main__":
     
     expr = expr_ctrl.ExprCtrl(args.ipaddr)
     
-    i = 0
-    rounds = 0
-    for qubits_bytevector_rounds in result:
-        for qubits_bytevector in qubits_bytevector_rounds:
-            hexstr = ''.join(f'{x:02x}' for x in qubits_bytevector)
-            v = int(hexstr, 16) << 64
-            if args.verbose:
-                print('{:02x}: {:032x}'.format(i, v))
-            expr.write_memory(i, v)
-            i += 1
-            rounds += 1
+    num_words = write_records(expr, result)
 
-    for i in range(rounds):
+    for i in range(num_words):
         v = expr.read_memory(i)
         print('{:02x}:'.format(i), v.hex(" "))

@@ -113,6 +113,18 @@ In the response, the command is `E10011`, and the address and write_flag are ret
 
 Each memory word is 64 bits, and the memory has 4096 words. Each kick starts from address 0. A frame uses W = ceil(N / 8) successive words, where N is the payload length in bytes, so the n-th frame (n = 0, 1, ...) is read from the address n x W. The payload is stored from the most significant byte of the first word. If N is not a multiple of 8, the rest of the last word is ignored, and the next frame starts from the next word.
 
+If `num_qubits` is not a multiple of 8, the padding bits in the last byte of each bit vector must be written as 0, as specified in MFF. The sender does not clear them.
+
+Examples with `num_info` = 1:
+
+| `num_qubits` | Qubits of value 1 | Payload | Memory words |
+|---:|---|---|---|
+| 1 | 0 | `80` | `8000000000000000` |
+| 9 | 8 | `00 80` | `0080000000000000` |
+| 65 | 0 | `80 00 00 00 00 00 00 00 00` | `8000000000000000`, `0000000000000000` |
+| 65 | 1 | `40 00 00 00 00 00 00 00 00` | `4000000000000000`, `0000000000000000` |
+| 65 | 64 | `00 00 00 00 00 00 00 00 80` | `0000000000000000`, `8000000000000000` |
+
 For example, with `num_qubits` = 100 and `num_info` = 3, N is 39 bytes and W is 5. The frames use the addresses 0-4, 5-9, 10-14, and so on.
 
 If `round_num` x W exceeds 4096, the address wraps around to 0, and the same data are sent again.
@@ -179,6 +191,22 @@ expr.set_config_data(device_id=0, num_qubits=64, round_num=4,
 expr.write_frames([bytes.fromhex("0123456789ABCDEF")] * 4)
 expr.set_kick()
 ```
+
+`pack_bitvector` in `comm_server/read_record.py` makes a bit vector from a list of 0 and 1 for each qubit, starting from the qubit 0. The padding bits are set to 0. It requires NumPy to import.
+
+```python
+from read_record import pack_bitvector
+
+# 2 frames of 65 qubits x 1 bit
+frames = [[1] + [0] * 64,   # only the qubit 0 is 1:  80 00 00 00 00 00 00 00 00
+          [0] * 64 + [1]]   # only the qubit 64 is 1: 00 00 00 00 00 00 00 00 80
+expr.set_config_data(device_id=0, num_qubits=65, round_num=len(frames),
+                     qubit_id=0, num_info=1, round_unit=0)
+expr.write_frames([bytes(pack_bitvector(bits)) for bits in frames])
+expr.set_kick()
+```
+
+If `num_info` is 2 or more, pack each information bit separately, and concatenate them: `bytes(pack_bitvector(info0) + pack_bitvector(info1))`.
 
 ## Latency evaluation design
 

@@ -56,6 +56,7 @@ $ python comm_server.py --interface=wlo1 \
 - `test_memory.py`: writes the memory of `MFF sender` (`top_kr260`), reads it back, and sends it as measurement frames. The payload length is set by `--num-qubits` and `--num-info`
 - `show_version.py`: shows the design and the version running on KR260
 - `mock_kr260.py`: replies to the control packets in place of `MFF sender`, to try the scripts without KR260
+- `test_read_record.py`: unit tests of `read_record.py`. Run `python3 -m unittest -v test_read_record`, without KR260
 
 See [KR260 Quick Guide](../kr260/QUICK_GUIDE.md) for the usage.
 
