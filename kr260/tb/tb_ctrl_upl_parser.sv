@@ -15,11 +15,13 @@ module tb_ctrl_upl_parser;
     wire [31:0] memory_addr;
     wire [127:0] memory_dout;
     wire memory_we;
+    localparam MEMORY_READ_LATENCY = 10;
     logic [127:0] memory_din = 0;
     wire [15:0] device_id, num_qubits, round_num, qubit_id, num_info, round_unit;
+    wire debug_tick;
     wire [47:0] target_dest_mac;
 
-    ctrl_upl_parser#(.DESIGN_ID(7)) dut
+    ctrl_upl_parser#(.DESIGN_ID(7), .MEMORY_READ_LATENCY(MEMORY_READ_LATENCY)) dut
       (
        .clk(clk), .reset(reset),
        .UPLIn_Request(UPLIn_Request), .UPLIn_Enable(UPLIn_Enable),
@@ -32,6 +34,7 @@ module tb_ctrl_upl_parser;
        .memory_din(memory_din),
        .device_id(device_id), .num_qubits(num_qubits), .round_num(round_num),
        .qubit_id(qubit_id), .num_info(num_info), .round_unit(round_unit),
+       .debug_tick(debug_tick),
        .target_dest_mac(target_dest_mac)
        );
 
@@ -44,9 +47,10 @@ module tb_ctrl_upl_parser;
        .UPLOut_Data(UPLOut_Data), .UPLOut_Ack(UPLOut_Ack)
        );
 
-    // memory with read latency = 2, as dummy_sender_storage
+    // memory with the same read latency as mff_sender_storage
     logic [127:0] mem [0:15];
-    logic [127:0] mem_q;
+    logic [127:0] mem_q [1:MEMORY_READ_LATENCY-1];
+    integer m;
     integer num_we = 0, num_kick = 0, num_sender_reset = 0, num_all_reset = 0;
     logic kick_d = 0, sender_reset_d = 0, all_reset_d = 0;
     always @(posedge clk) begin
@@ -54,8 +58,9 @@ module tb_ctrl_upl_parser;
 	    mem[memory_addr[3:0]] <= memory_dout;
 	    num_we <= num_we + 1;
 	end
-	mem_q <= mem[memory_addr[3:0]];
-	memory_din <= mem_q;
+	mem_q[1] <= mem[memory_addr[3:0]];
+	for(m = 2; m < MEMORY_READ_LATENCY; m = m + 1) mem_q[m] <= mem_q[m-1];
+	memory_din <= mem_q[MEMORY_READ_LATENCY-1];
 
 	// count rising edges
 	kick_d <= dummy_sender_kick;
@@ -110,6 +115,7 @@ module tb_ctrl_upl_parser;
 	reset <= 0;
 	repeat(3) @(posedge clk);
 	check_eq("config after reset", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit}, 0);
+	check_eq("debug_tick after reset", debug_tick, 0);
 	check_eq("mac after reset", target_dest_mac, 0);
 	check_eq("ready after reset", UPLIn_Ack, 1);
 
@@ -133,8 +139,9 @@ module tb_ctrl_upl_parser;
 		{32'hE1001100, 32'd4, 32'd0, 32'd0}, DATA_B);
 	    check_eq("no memory_we by read", num_we, 2);
 
-	    run("SET_CONFIG", {24'hE10002, 104'h0}, CONFIG ^ (128'(i + 1) << 32),
-		{24'hE10012, 104'h0}, {CONFIG[127:32] ^ 96'(i + 1), 32'h0});
+	    run("SET_CONFIG", {24'hE10002, 104'h0}, CONFIG ^ (128'(i + 1) << 32) ^ 128'(i == 2),
+		{24'hE10012, 104'h0}, {CONFIG[127:32] ^ 96'(i + 1), 32'(i != 2)});
+	    check_eq("debug_tick", debug_tick, i != 2); // only the bit 0 is used
 	    check_eq("config", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
 		     CONFIG[127:32] ^ 96'(i + 1));
 
@@ -148,13 +155,14 @@ module tb_ctrl_upl_parser;
 
 	    // design ID, version, and BUILD_ID_HEX set by Makefile
 	    run("GET_VERSION", {24'hE10007, 104'h0}, 0, {24'hE10017, 104'h0},
-		{16'd7, 8'd0, 8'd2, 8'd0, 24'h0, 32'h1234ABC1, 32'h0});
+		{16'd7, 8'd0, 8'd3, 8'd0, 24'h0, 32'h1234ABC1, 32'h0});
 
 	    run("UNKNOWN", {24'hABCDEF, 104'h0}, 0, {24'hE100FF, 104'h0}, 0);
 
 	    // unrelated commands do not have side effects
 	    check_eq("config kept", {device_id, num_qubits, round_num, qubit_id, num_info, round_unit},
 		     CONFIG[127:32] ^ 96'(i + 1));
+	    check_eq("debug_tick kept", debug_tick, i != 2);
 	    check_eq("mac kept", target_dest_mac, 48'hA0B0C0D0E0F0);
 	    check_eq("kick once", num_kick, 1);
 	    check_eq("sender reset once", num_sender_reset, 1);

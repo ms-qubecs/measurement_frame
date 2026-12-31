@@ -9,10 +9,10 @@ import socket
 import time
 
 PACKET_BYTES = 32
-MEMORY_WORDS = 4096
+MEMORY_WORDS = 262144
 MAX_PAYLOAD_BYTES = 1000
 CLOCK_HZ = 250_000_000
-VERSION = bytes([0, 1, 0, 2, 0, 0, 0, 0]) + bytes.fromhex("FFFFFFFF") + bytes(4)  # top_kr260 0.2.0
+VERSION = bytes([0, 1, 0, 3, 0, 0, 0, 0]) + bytes.fromhex("FFFFFFFF") + bytes(4)  # top_kr260 0.3.0
 
 
 class MockKR260:
@@ -56,12 +56,13 @@ class MockKR260:
                 data = self.memory[addr] + bytes(8)
                 message = f"read memory[{addr}] = {self.memory[addr].hex()}"
         elif command == "E10002":
-            data = request[16:28] + bytes(4)
+            debug_tick = request[31] & 1
+            data = request[16:28] + bytes([0, 0, 0, debug_tick])
             device_id, num_qubits, self.round_num, _, num_info, _ = (
                 int.from_bytes(request[i:i + 2], "big") for i in range(16, 28, 2))
             self.payload_bytes = (num_qubits + 7) // 8 * num_info
             message = (f"set device_id={device_id} num_qubits={num_qubits} "
-                       f"round_num={self.round_num} num_info={num_info} "
+                       f"round_num={self.round_num} num_info={num_info} debug_tick={debug_tick} "
                        f"(payload: {self.payload_bytes} bytes)")
         elif command == "E10003":
             self.dest_mac = request[16:22]

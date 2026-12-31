@@ -8,26 +8,38 @@ DESIGN_NAMES = {
     2: "top_kr260_mff_eval_latency",
 }
 
+MEMORY_RETRIES = 3 # for reading and writing the memory
+
 class ExprCtrl:
 
     def __init__(self, host):
         self.host = host
         self.port = 16384
     
-    def send_recv(self, message):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.settimeout(3.0)
-        #print("TX:", message.hex(" "))
-        try:
-            sock.sendto(message, (self.host, self.port))
-            data, addr = sock.recvfrom(4096)
-            #print(f"Received from {addr}")
-            #print("RX:", data.hex(" "))
-        except socket.timeout:
-            print("Timeout")
-        finally:
-            sock.close()
-        
+    def send_recv(self, message, num_retries=0):
+        """Send message and return the response.
+
+        If there is no response, message is sent again up to num_retries times.
+        Use num_retries only for commands which can be repeated safely (not for a kick).
+        """
+        for i in range(num_retries + 1):
+            if i > 0:
+                print(f"Retry {i}/{num_retries}")
+            # a new socket for each try, not to receive a late response to another request
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.settimeout(3.0)
+            #print("TX:", message.hex(" "))
+            try:
+                sock.sendto(message, (self.host, self.port))
+                data, addr = sock.recvfrom(4096)
+                #print(f"Received from {addr}")
+                #print("RX:", data.hex(" "))
+                break
+            except socket.timeout:
+                print("Timeout")
+            finally:
+                sock.close()
+
         return data
 
     def set_kick(self):
@@ -70,7 +82,7 @@ class ExprCtrl:
         word0 |= addr << 64           # memory_addr
         word0 |= 1 << 32              # write flag
         message = (word0.to_bytes(16, "big") + data.to_bytes(16, "big"))
-        self.send_recv(message)
+        self.send_recv(message, MEMORY_RETRIES)
 
     def read_memory(self, addr):
         word0 = 0
@@ -82,7 +94,7 @@ class ExprCtrl:
             word0.to_bytes(16, "big") +
             word1.to_bytes(16, "big")
         )
-        data = self.send_recv(message)
+        data = self.send_recv(message, MEMORY_RETRIES)
         return data[16:32]
     
     def write_frames(self, payloads):
@@ -104,19 +116,28 @@ class ExprCtrl:
                         round_num,
                         qubit_id,
                         num_info,
-                        round_unit):
+                        round_unit,
+                        debug_tick=False):
+        """Set the operating parameters.
+
+        debug_tick replaces the upper 32 bits of the step ID with the tick counter (250 MHz).
+        Use it only for debugging, because the step ID is not valid as MFF.
+        """
         word0 = (0xE10002 << 104).to_bytes(16, "big")
         word1 = struct.pack(
-            ">6H4x",      # 6個のuint16 + 4バイトパディング
+            ">6HI",       # 6個のuint16 + uint32
             device_id,    # device_id
             num_qubits,   # num_qubits
             round_num,    # round_num
             qubit_id,     # qubit_id
             num_info,     # num_info
-            round_unit    # round_unit
+            round_unit,   # round_unit
+            int(debug_tick) # flags (bit 0: debug_tick)
         )
         message = word0 + word1
-        self.send_recv(message)
+        data = self.send_recv(message)
+        if debug_tick and data[31] & 1 == 0:
+            raise RuntimeError("debug_tick is not supported by this design (0.3.0 or later is required)")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

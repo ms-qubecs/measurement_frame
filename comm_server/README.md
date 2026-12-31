@@ -53,7 +53,8 @@ $ python comm_server.py --interface=wlo1 \
 
 ## Test tools for MFF sender
 
-- `test_memory.py`: writes the memory of `MFF sender` (`top_kr260`), reads it back, and sends it as measurement frames. The payload length is set by `--num-qubits` and `--num-info`
+- `test_memory.py`: writes the memory of `MFF sender` (`top_kr260`), reads it back, and sends it as measurement frames. The payload length is set by `--num-qubits` and `--num-info`. `--debug-tick` puts the tick counter (250 MHz) in the upper 32 bits of the step ID. Reading and writing the memory are retried up to 3 times if there is no response
+- `check_memory_address.py`: checks that all the address bits of the memory of `MFF sender` are valid, without sending frames
 - `show_version.py`: shows the design and the version running on KR260
 - `mock_kr260.py`: replies to the control packets in place of `MFF sender`, to try the scripts without KR260
 - `test_read_record.py`: unit tests of `read_record.py`. Run `python3 -m unittest -v test_read_record`, without KR260

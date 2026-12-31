@@ -2,6 +2,30 @@
 
 新しい変更を上に書きます。
 
+## mff_sender: 時刻カウンタの削除と debug_tick
+
+ペイロードの後ろの時刻カウンタをなくし、フレーム長を max(64, 36 + N) バイトにしました。
+`debug_tick` のときは、Step ID の上位 32 ビットが時刻カウンタになります。
+
+- `frame_check.svh`: 長さとビート数を新しい形式で確認し、ペイロードの後ろがすべて 0 であることを確認する
+- `tb_mff_sender_etherout.sv`: `debug_tick` がフレームごとに反映されることを確認する
+- `tb_mff_sender.sv`: Step ID の下位 32 ビットが続くこと、送信中の `debug_tick` の変更が次の kick から有効なことを確認する
+- `tb_mff_sender_wrapper.sv`, `tb_ctrl_upl_parser.sv`: `E10002` による設定と応答、予約ビットが無視されることを確認する
+- 長さやビート数の境界の誤り、`debug_tick` の取り込みの誤りなど、RTL にわざと入れた 8 種類の不具合が、すべて不合格になることを確認しました。
+
+## mff_sender: データメモリの URAM 化
+
+データメモリを 262144 ワードに広げ、読み出しのレイテンシが 2 から 10 になりました。内容は [UPDATE.md](../UPDATE.md) を参照してください。
+
+- `tb_dummy_sender_storage.sv` と、XPM のメモリのモデルを削除しました。URAM のメモリは `tb_mff_sender_storage.sv` で確認します。
+- `tb_mff_sender_storage.sv`, `tb_mff_sender_etherout.sv`, `tb_mff_sender.sv` は、262144 ワード全体を使います。
+  `tb_mff_sender.sv` は、1000 バイトのフレームを 2100 個送り、アドレスの折り返しまで確認します。
+- `tb_mff_sender_etherout.sv` に、ack が遅れて先読みのバッファが満杯になるテストを追加しました。
+- `tb_mff_sender_wrapper.sv` は、アドレスの 18 ビットがすべて有効なことを、UDP コマンドで確認します。
+- `tb_ctrl_upl_parser.sv` のメモリのレイテンシを 10 にしました。
+- 処理が長くなるため、タイムアウトを 5000000 クロックに延ばしました。
+- 先読みの遅れ、バッファの不足とあふれ、アドレスの幅の不足など、RTL にわざと入れた 11 種類の不具合が、すべて不合格になることを確認しました。
+
 ## ctrl_upl_parser: 版の取得 (E10007)
 
 設計の種類、版番号、build ID を返すコマンド `E10007` を追加しました。

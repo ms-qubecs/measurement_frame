@@ -152,13 +152,30 @@ Expected:
 | `0x18` | Device ID, Qubits | 0, `0x40` |
 | `0x20` | Info bits | 1 |
 | `0x24` | Data | `0001 0001 0001 0001`, `0002 0002 0002 0002`, ..., `0008 0008 0008 0008` in this order |
-| `0x2c` | Tick counter (250 MHz) | Increases by 255 (`0xff`) per frame |
+| `0x2c` | Padding | 0 |
 
-To check the longest payload (1000 bytes), replace the command with this, and change `-c 8` of tcpdump to `-c 32`. The length is 1044.
+To check the interval of the frames, run the same command with `--debug-tick`. The 4 bytes from `0x10` become a tick counter (250 MHz), which increases by 255 (`0xff`) per frame, and the 4 bytes from `0x14` are the step ID.
+
+To check a payload which is not a multiple of 8 bytes (39 bytes), add `--num-qubits 100 --num-info 3`. The length is 75.
+
+To check the longest payload (1000 bytes), replace the command with this, and change `-c 8` of tcpdump to `-c 32`. The length is 1036.
 
 ```bash
 (cd comm_server && python3 test_memory.py --ipaddr $KR260_IP --macaddr $NIC_MAC --num-qubits 8000 --num 32 | tail -3)
 ```
+
+If there is no response in 3 seconds, reading or writing the memory is retried up to 3 times. `Timeout` and `Retry 1/3` are not a problem if `PASSED` is shown at the end.
+
+If some frames are not captured by tcpdump, increase the interval of the frames by `sender_measure_wait_const` of the VIO. The interval is (value + 5) x 4 ns: about 1.02 us for the default value `00FA`, and about 16 us for `0FA0`. For example, a receiver with 1 GbE cannot keep up with 1000-byte payloads at the default interval. Run the following in the Tcl Console, and send the frames again.
+
+```tcl
+set p [get_hw_probes sender_measure_wait_const -of_objects [get_hw_vios]]
+set_property OUTPUT_VALUE_RADIX HEX $p
+set_property OUTPUT_VALUE 0FA0 $p
+commit_hw_vio $p
+```
+
+Set it back to `00FA` when finished. Programming the bitstream again also restores the default.
 
 ## 3. Check `top_kr260_mff_eval_latency`
 
@@ -325,8 +342,9 @@ Stop the reflector with Ctrl+C. Remove `-v` for evaluation, because printing del
 |---|---|
 | The LEDs do not blink | Errors in programming, SYSCLK |
 | No reply to ping | SFP+ connection, `ip addr show $NIC`, `ip neigh show $KR260_IP` |
-| `UnboundLocalError` after `Timeout` | The KR260 is not replying. Check ping, `$KR260_IP`, and the firewall of the PC |
+| `UnboundLocalError` after `Timeout` | The KR260 is not replying (even after 3 retries, for reading or writing the memory). Check ping, `$KR260_IP`, and the firewall of the PC |
 | Control works, but no frames are captured | `$NIC` given to tcpdump, and `$NIC_MAC`. For the latency evaluation design, whether step 3.2 was run after programming |
+| Some frames are not captured | The speed of the receiver. Increase the interval by `sender_measure_wait_const`, as in 2.3 |
 | The VIO or the ILA is not found | Whether the `.ltx` is from the same build as the `.bit` |
 | The ILA is not triggered in 3.5 | Whether the reflector shows the frame. If so, whether the source MAC of the frame is `001b 1aff ff00` in tcpdump |
 

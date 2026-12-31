@@ -4,8 +4,16 @@
 // A frame uses ceil(payload bytes / 8) words of the storage, and the frames of a kick use
 // successive words from the address 0. Unused bytes of the last word are not sent.
 //
+// Frames are queued in the FIFO of mff_sender_etherout to keep the interval of generation, even
+// if the transmission is blocked temporarily. The whole header is queued for each frame, so that
+// changes of the settings do not affect the frames already generated. The payload is not queued,
+// but read from the storage when the frame is sent.
+//
 // num_qubits and num_info must be stable for 4 cycles before kick.
-module mff_sender
+module mff_sender#(
+   parameter integer MEM_ADDR_WIDTH = 18, // 2^18 words x 64bit = 64 UltraRAM blocks
+   parameter integer MEM_NUM_PIPE = 6     // the read latency of the storage is MEM_NUM_PIPE + 4
+   )
   (
    input wire clk,
    input wire reset,
@@ -15,7 +23,7 @@ module mff_sender
    input wire mff_sender_reset,
    
    input wire mff_sender_mem_we,
-   input wire [11:0] mff_sender_mem_addr,
+   input wire [MEM_ADDR_WIDTH-1:0] mff_sender_mem_addr,
    input wire [63:0] mff_sender_mem_wdata,
    output wire [63:0] mff_sender_mem_rdata,
 
@@ -24,6 +32,7 @@ module mff_sender
    input wire [15:0] mff_sender_num_qubits,
    input wire [15:0] mff_sender_num_info,
    input wire [15:0] mff_sender_round_num,
+   input wire mff_sender_debug_tick, // put tick_counter in the upper 32 bits of the step ID
 
    input wire mff_sender_kick,
    output reg mff_sender_busy,
@@ -55,6 +64,7 @@ module mff_sender
     // latched at kick, not to be changed during a kick
     reg [15:0] num_qubits_r;
     reg [15:0] num_info_r;
+    reg debug_tick_r;
     reg [9:0] payload_bytes;
     wire [7:0] payload_words = (payload_bytes + 11'd7) >> 3;
 
@@ -71,11 +81,13 @@ module mff_sender
     reg [31:0] device_id;
     reg [31:0] num_qubits;
     reg [31:0] num_info;
-    reg [11:0] payload_addr;
+    reg [MEM_ADDR_WIDTH-1:0] payload_addr;
 
-    reg [11:0] mem_addr; // address of the next frame
+    reg [MEM_ADDR_WIDTH-1:0] mem_addr; // address of the next frame
 
-    wire [11:0] storage_rd_addr;
+    wire storage_rd_en;
+    wire [MEM_ADDR_WIDTH-1:0] storage_rd_addr;
+    wire storage_rd_valid;
     wire [127:0] storage_rd_data;
 
     reg [15:0] mff_measure_wait_counter;
@@ -117,6 +129,7 @@ module mff_sender
 		    mem_addr <= 0;
 		    num_qubits_r <= mff_sender_num_qubits;
 		    num_info_r <= mff_sender_num_info;
+		    debug_tick_r <= mff_sender_debug_tick;
 		    payload_bytes <= payload_bytes_next;
 		end
 		DATA_PRE0: begin
@@ -156,10 +169,11 @@ module mff_sender
 					device_id,         // 32bit,
 					num_qubits,        // 32bit,
 					num_info,          // 32bit
-					22'd0, payload_bytes, // 32bit
-					8'd0, payload_words,  // 16bit
-					4'd0, payload_addr    // 16bit
-					}; // (+ 48 48 16 16 64 32 32 32 32 16 16);; 352
+					debug_tick_r,      // 1bit
+					5'd0, payload_bytes, // 15bit
+					8'd0, payload_words, // 16bit
+					32'(payload_addr)    // 32bit
+					}; // (+ 48 48 16 16 64 32 32 32 1 15 16 32);; 352
 
 		    // wait while the FIFO is full, not to lose frames
 		    if(ether_frame_full == 0) begin
@@ -194,14 +208,17 @@ module mff_sender
 	end
     end
 
-    mff_sender_storage mff_sender_storage_i
+    mff_sender_storage#(.ADDR_WIDTH(MEM_ADDR_WIDTH), .NUM_PIPE(MEM_NUM_PIPE)) mff_sender_storage_i
       (
        .clk(clk),
+       .reset(reset),
        .wea(mff_sender_mem_we),
        .addra(mff_sender_mem_addr),
        .dina(mff_sender_mem_wdata),
        .douta(mff_sender_mem_rdata),
+       .enb(storage_rd_en),
        .addrb(storage_rd_addr),
+       .validb(storage_rd_valid),
        .doutb(storage_rd_data)
        );
 
@@ -212,7 +229,7 @@ module mff_sender
 				    .probe2(mff_sender_busy)
 				    );
 
-    mff_sender_etherout mff_sender_etherout_i
+    mff_sender_etherout#(.MEM_ADDR_WIDTH(MEM_ADDR_WIDTH), .MEM_READ_LATENCY(MEM_NUM_PIPE + 4)) mff_sender_etherout_i
       (
        .clk(clk),
        .reset(reset),
@@ -221,7 +238,9 @@ module mff_sender
        .ether_frame_din(ether_frame_din),
        .ether_frame_full(ether_frame_full),
 
+       .storage_rd_en(storage_rd_en),
        .storage_rd_addr(storage_rd_addr),
+       .storage_rd_valid(storage_rd_valid),
        .storage_rd_data(storage_rd_data),
        .payload_mask(mff_sender_mask),
 

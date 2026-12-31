@@ -3,13 +3,18 @@
 // Send frames. The headers are queued in the FIFO, and the payload is read from the storage
 // while sending.
 //
-// {payload, zeros up to a multiple of 8 bytes, tick_counter (8 bytes)} follows the header.
-// The frame is padded with zeros to 64 bytes. tick_counter is the value when the 4th beat is
-// output, regardless of the payload length.
+// The payload follows the header. The frame is padded with zeros to 64 bytes.
 //
-// ether_out_en must not be deasserted during a frame. Therefore, the first 3 words are read
-// before the request, and 2 words are read in every cycle after ether_out_ack.
-module mff_sender_etherout
+// If debug_tick is set, the upper 32 bits of the step ID are replaced with the lower 32 bits of
+// tick_counter when the 2nd beat, which contains the step ID, is output.
+//
+// ether_out_en must not be deasserted during a frame. Therefore, the storage is read ahead
+// into a buffer. The request is asserted when the first words are ready by the time they are
+// required, and the following words arrive in every cycle, unless the buffer is full.
+module mff_sender_etherout#(
+   parameter integer MEM_ADDR_WIDTH = 18,
+   parameter integer MEM_READ_LATENCY = 10 // from storage_rd_en to storage_rd_valid, up to 24
+   )
   (
    input wire clk,
    input wire reset,
@@ -26,14 +31,17 @@ module mff_sender_etherout
        32 ;; device id
        32 ;; #. of qubits
        32 ;; #. of info bits
-       32 ;; payload length in bytes (1-1000)
+        1 ;; debug_tick
+       15 ;; payload length in bytes (1-1000)
        16 ;; payload length in words = ceil(bytes / 8)
-       16 ;; address of the payload in the storage
+       32 ;; address of the payload in the storage
     );; 352
    */
 
-   // 2 successive words are read. The read latency is 2.
-   output reg [11:0]   storage_rd_addr,
+   // 2 successive words are read
+   output reg          storage_rd_en,
+   output reg [MEM_ADDR_WIDTH-1:0] storage_rd_addr,
+   input wire          storage_rd_valid,
    input wire [127:0]  storage_rd_data,
    input wire [63:0]   payload_mask, // for each word
 
@@ -50,7 +58,7 @@ module mff_sender_etherout
 
     enum logic[7:0] {IDLE, PREPARE, WAIT_ACK, DATA1, DATA2, DATA3, END_FRAME} state;
     reg [15:0] wait_counter;
-    reg [2:0] prepare_counter;
+    reg [7:0] prepare_counter;
 
     reg ether_frame_rd;
     wire ether_frame_valid;
@@ -67,13 +75,14 @@ module mff_sender_etherout
     wire [31:0] device_id;
     wire [31:0] num_qubits;
     wire [31:0] num_info;
-    wire [31:0] payload_bytes;
+    wire debug_tick;
+    wire [14:0] payload_bytes;
     wire [15:0] payload_words;
-    wire [15:0] payload_addr;
+    wire [31:0] payload_addr;
 
     assign {dest_mac, src_mac, ether_type, version, step_id,
 	    device_id, num_qubits, num_info,
-	    payload_bytes, payload_words, payload_addr} = ether_frame_dout_r;
+	    debug_tick, payload_bytes, payload_words, payload_addr} = ether_frame_dout_r;
 
     reg [15:0] frame_length; // without FCS
     reg [7:0] num_beats;
@@ -82,42 +91,89 @@ module mff_sender_etherout
 
     // ---- read the storage ----
     // The words after the header are numbered from 0:
-    //   0 to payload_words-1: payload, payload_words: tick_counter, and zeros after that.
-    // A pair is the words {rd_index - 1, rd_index}. It is in pair_* 3 cycles after
-    // storage_rd_addr and rd_index are set.
-    reg [7:0] rd_index;
+    //   0 to payload_words-1: payload, and zeros after that.
+    // The n-th pair is the words {2n - 1, 2n}. The word -1 is not used. The 3rd and later beats
+    // of a frame use a pair for each.
+    localparam BUF_ADDR_WIDTH = 5;
+    localparam BUF_DEPTH = 1 << BUF_ADDR_WIDTH; // larger than MEM_READ_LATENCY + 6
 
-    reg [1:0] hi_is_payload, lo_is_payload;
-    reg [1:0] hi_is_last, lo_is_last;
-    reg [1:0] hi_is_tick, lo_is_tick;
+    // The first pair is in the buffer MEM_READ_LATENCY + 4 cycles after the start of PREPARE,
+    // and it is used 3 cycles after the end of PREPARE, at the earliest
+    localparam PREPARE_LAST = MEM_READ_LATENCY + 1;
 
-    reg [63:0] pair_hi, pair_lo;
-    reg pair_hi_is_tick, pair_lo_is_tick;
+    wire prepare_start = (state == PREPARE && prepare_counter == 0);
+    wire pair_rd = (state == DATA2 || state == DATA3);
+
+    wire is_min_length = (payload_bytes <= 28); // 64 bytes
+    wire [7:0] num_beats_next = is_min_length ? 8'd5 :
+			       (payload_bytes[10:0] + 11'd57) >> 4; // ceil((6 + 36 + payload_bytes) / 16)
+
+    reg [7:0] pairs_left; // pairs not requested yet
+    reg [BUF_ADDR_WIDTH:0] num_pairs; // pairs requested to the storage or in the buffer
+    reg [MEM_ADDR_WIDTH-1:0] next_rd_addr;
+    wire issue = (pairs_left != 0 && num_pairs < BUF_DEPTH);
+
+    reg [7:0] rd_index; // 2n
+    reg [127:0] rd_data_r;
+    reg rd_valid_r;
+    reg hi_is_payload, lo_is_payload;
+    reg hi_is_last, lo_is_last;
+
+    (* ram_style = "distributed" *) reg [127:0] pair_buf [0:BUF_DEPTH-1];
+    reg [BUF_ADDR_WIDTH-1:0] buf_wr_ptr, buf_rd_ptr;
 
     always @(posedge clk) begin
-	hi_is_payload <= {hi_is_payload[0], rd_index <= payload_words[7:0]};
-	hi_is_last    <= {hi_is_last[0],    rd_index == payload_words[7:0]};
-	hi_is_tick    <= {hi_is_tick[0],    rd_index == payload_words[7:0] + 8'd1};
-	lo_is_payload <= {lo_is_payload[0], rd_index < payload_words[7:0]};
-	lo_is_last    <= {lo_is_last[0],    rd_index + 8'd1 == payload_words[7:0]};
-	lo_is_tick    <= {lo_is_tick[0],    rd_index == payload_words[7:0]};
+	if(reset == 1) begin
+	    storage_rd_en <= 0;
+	    pairs_left <= 0;
+	    num_pairs <= 0;
+	    rd_valid_r <= 0;
+	    buf_wr_ptr <= 0;
+	    buf_rd_ptr <= 0;
+	end else begin
+	    storage_rd_en <= issue;
+	    if(prepare_start == 1) begin
+		pairs_left <= num_beats_next - 8'd2;
+	    end else if(issue == 1) begin
+		pairs_left <= pairs_left - 8'd1;
+	    end
+	    num_pairs <= num_pairs + issue - pair_rd;
+	    rd_valid_r <= storage_rd_valid;
+	    if(rd_valid_r == 1) buf_wr_ptr <= buf_wr_ptr + 1'b1;
+	    if(pair_rd == 1) buf_rd_ptr <= buf_rd_ptr + 1'b1;
+	end
 
-	pair_hi <= hi_is_payload[1] == 0 ? 64'd0 :
-		   storage_rd_data[127:64] & payload_mask & (hi_is_last[1] ? last_word_mask : {64{1'b1}});
-	pair_lo <= lo_is_payload[1] == 0 ? 64'd0 :
-		   storage_rd_data[63:0] & payload_mask & (lo_is_last[1] ? last_word_mask : {64{1'b1}});
-	pair_hi_is_tick <= hi_is_tick[1];
-	pair_lo_is_tick <= lo_is_tick[1];
+	storage_rd_addr <= next_rd_addr;
+	if(prepare_start == 1) begin
+	    next_rd_addr <= payload_addr[MEM_ADDR_WIDTH-1:0] - 1'b1;
+	end else if(issue == 1) begin
+	    next_rd_addr <= next_rd_addr + 2'd2;
+	end
+
+	if(prepare_start == 1) begin
+	    rd_index <= 0;
+	end else if(storage_rd_valid == 1) begin
+	    rd_index <= rd_index + 8'd2;
+	end
+	rd_data_r <= storage_rd_data;
+	hi_is_payload <= rd_index <= payload_words[7:0];
+	hi_is_last    <= rd_index == payload_words[7:0];
+	lo_is_payload <= rd_index < payload_words[7:0];
+	lo_is_last    <= rd_index + 8'd1 == payload_words[7:0];
+
+	if(rd_valid_r == 1) begin
+	    pair_buf[buf_wr_ptr] <=
+		{hi_is_payload == 0 ? 64'd0 : rd_data_r[127:64] & payload_mask & (hi_is_last ? last_word_mask : {64{1'b1}}),
+		 lo_is_payload == 0 ? 64'd0 : rd_data_r[63:0] & payload_mask & (lo_is_last ? last_word_mask : {64{1'b1}})};
+	end
     end
 
-    // ---- output ----
-    reg [63:0] first_word;
-    reg [15:0] remained; // lower 16bit of the previous word
-    reg [63:0] tick_counter_r;
+    wire [63:0] pair_hi, pair_lo;
+    assign {pair_hi, pair_lo} = pair_buf[buf_rd_ptr];
 
-    wire [63:0] frame_tick = (beat == 3) ? tick_counter : tick_counter_r;
-    wire [63:0] word_hi = pair_hi_is_tick ? frame_tick : pair_hi;
-    wire [63:0] word_lo = pair_lo_is_tick ? frame_tick : pair_lo;
+    // ---- output ----
+    reg [15:0] remained; // lower 16bit of the previous word
+    wire [63:0] step_id_out = {debug_tick ? tick_counter[31:0] : step_id[63:32], step_id[31:0]};
 
     always @(posedge clk) begin
 	if (reset == 1) begin
@@ -148,34 +204,18 @@ module mff_sender_etherout
 		    if(wait_counter > 0) begin
 			wait_counter <= wait_counter - 1;
 		    end
-		    if(prepare_counter < 5) begin
+		    if(prepare_counter < PREPARE_LAST) begin
 			prepare_counter <= prepare_counter + 1;
 		    end else if(wait_counter == 0) begin
 			ether_out_req <= 1;
 			state <= WAIT_ACK;
 		    end
-		    case(prepare_counter)
-			0: begin
-			    // words {-1, 0}. The word -1 is not used
-			    storage_rd_addr <= payload_addr[11:0] - 12'd1;
-			    rd_index <= 0;
-			    // (+ 36 (* 8 payload_words) 8), at least 64
-			    frame_length <= payload_words <= 2 ? 16'd64 : 16'd44 + {payload_words[12:0], 3'b000};
-			    last_word_mask <= payload_bytes[2:0] == 0 ? {64{1'b1}} :
-					      ~({64{1'b1}} >> {payload_bytes[2:0], 3'b000});
-			end
-			1: begin
-			    // words {1, 2}. They are kept in pair_* until ether_out_ack
-			    storage_rd_addr <= storage_rd_addr + 12'd2;
-			    rd_index <= rd_index + 8'd2;
-			    num_beats <= (frame_length + 16'd21) >> 4; // ceil((6 + frame_length) / 16)
-			end
-			4: begin
-			    first_word <= pair_lo;
-			end
-			default: begin
-			end
-		    endcase // case (prepare_counter)
+		    if(prepare_counter == 0) begin
+			frame_length <= is_min_length ? 16'd64 : 16'd36 + payload_bytes;
+			last_word_mask <= payload_bytes[2:0] == 0 ? {64{1'b1}} :
+					  ~({64{1'b1}} >> {payload_bytes[2:0], 3'b000});
+			num_beats <= num_beats_next;
+		    end
 		end
 		WAIT_ACK: begin // 80bit=10B
 		    if(ether_out_ack == 1) begin // 16-Bytes
@@ -184,40 +224,29 @@ module mff_sender_etherout
 			ether_out_req <= 0;
 			ether_out_en <= 1;
 			ether_out_data <= {32'd0, frame_length, dest_mac, src_mac[47:16]};
-			storage_rd_addr <= storage_rd_addr + 12'd2;
-			rd_index <= rd_index + 8'd2;
 		    end
 		end
 		DATA1: begin  // 128bit=16B
 		    state <= DATA2;
 		    ether_frame_rd <= 0;
 		    ether_out_en <= 1;
-		    ether_out_data <= {src_mac[15:0], ether_type, version, step_id, device_id[31:16]};
-		    storage_rd_addr <= storage_rd_addr + 12'd2;
-		    rd_index <= rd_index + 8'd2;
+		    ether_out_data <= {src_mac[15:0], ether_type, version, step_id_out, device_id[31:16]};
 		end
 		DATA2: begin  // 128bit=16B
 		    state <= DATA3;
 		    ether_out_en <= 1;
-		    ether_out_data <= {device_id[15:0], num_qubits, num_info, first_word[63:16]};
-		    remained <= first_word[15:0];
+		    ether_out_data <= {device_id[15:0], num_qubits, num_info, pair_lo[63:16]};
+		    remained <= pair_lo[15:0];
 		    beat <= 3;
-		    storage_rd_addr <= storage_rd_addr + 12'd2;
-		    rd_index <= rd_index + 8'd2;
 		end
 		DATA3: begin  // 128bit=16B, repeated until the end of the frame
 		    ether_out_en <= 1;
-		    ether_out_data <= {remained, word_hi, word_lo[63:16]};
-		    remained <= word_lo[15:0];
-		    if(beat == 3) begin
-			tick_counter_r <= tick_counter;
-		    end
+		    ether_out_data <= {remained, pair_hi, pair_lo[63:16]};
+		    remained <= pair_lo[15:0];
 		    if(beat + 8'd1 == num_beats) begin
 			state <= END_FRAME;
 		    end
 		    beat <= beat + 8'd1;
-		    storage_rd_addr <= storage_rd_addr + 12'd2;
-		    rd_index <= rd_index + 8'd2;
 		end
 		END_FRAME: begin
 		    state <= IDLE;

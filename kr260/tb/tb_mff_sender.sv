@@ -11,10 +11,12 @@ module tb_mff_sender;
     logic [63:0] mask = 64'hFFFF_FFFF_FFFF_FFFF;
     logic sender_reset = 0;
     logic mem_we = 0;
-    logic [11:0] mem_addr = 0;
+    localparam MEM_WORDS = 1 << 18;
+    logic [17:0] mem_addr = 0;
     logic [63:0] mem_wdata = 0;
     wire [63:0] mem_rdata;
     logic [15:0] device_id = 16'h1234, num_qubits = 16'd49, num_info = 16'd1, round_num = 0;
+    logic debug_tick = 0;
     logic kick = 0;
     wire busy;
     logic [63:0] tick_counter = 0;
@@ -32,7 +34,7 @@ module tb_mff_sender;
        .mff_sender_mem_wdata(mem_wdata), .mff_sender_mem_rdata(mem_rdata),
        .mff_sender_dest_mac(DEST_MAC), .mff_sender_device_id(device_id),
        .mff_sender_num_qubits(num_qubits), .mff_sender_num_info(num_info),
-       .mff_sender_round_num(round_num),
+       .mff_sender_round_num(round_num), .mff_sender_debug_tick(debug_tick),
        .mff_sender_kick(kick), .mff_sender_busy(busy),
        .ether_out_data(ether_out_data), .ether_out_req(ether_out_req),
        .ether_out_en(ether_out_en), .ether_out_ack(ether_out_ack),
@@ -40,7 +42,7 @@ module tb_mff_sender;
        .sender_measure_wait_const(measure_wait), .BASE_SRC_MAC_ADDRESS(SRC_MAC)
        );
 
-    ether_sink#(.MAX_FRAMES(2048), .MAX_BEATS(72)) sink
+    ether_sink#(.MAX_FRAMES(8192), .MAX_BEATS(72)) sink
       (
        .clk(clk), .reset(reset), .ack_delay(8'd2),
        .req(ether_out_req), .en(ether_out_en), .data(ether_out_data), .ack(ether_out_ack),
@@ -49,7 +51,7 @@ module tb_mff_sender;
 
     // contents of the storage
     function automatic [63:0] expected_word(input integer addr);
-	expected_word = {4{addr[15:0]}} ^ 64'h8000_7000_A5A5_5A5A;
+	expected_word = {4{addr[15:0]}} ^ 64'h8000_7000_A5A5_5A5A ^ {2{addr[31:16], 16'h0}};
     endfunction
 
 `include "frame_check.svh"
@@ -63,7 +65,7 @@ module tb_mff_sender;
     task wait_frames(input integer num);
 	integer n;
 	n = 0;
-	while((sink.num_frames < num || busy !== 0) && n < 50000) begin
+	while((sink.num_frames < num || busy !== 0) && n < 1000000) begin
 	    @(posedge clk); #1;
 	    n = n + 1;
 	end
@@ -75,6 +77,7 @@ module tb_mff_sender;
     // Kick and check "rounds" frames. step ID of the first frame = step
     task run(input integer rounds, input integer step);
 	integer f, i, bytes, words;
+	logic [287:0] header;
 	f = sink.num_frames;
 	bytes = payload_size(num_qubits, num_info);
 	words = (bytes + 7) / 8;
@@ -83,9 +86,11 @@ module tb_mff_sender;
 	#1 check_eq("busy after kick", busy, 1);
 	wait_frames(f + rounds);
 	// frames of a kick use successive words from the address 0, cyclically
-	for(i = 0; i < rounds; i = i + 1)
-	    check_mff_frame(f + i, {DEST_MAC, SRC_MAC, 32'h3434_0002, 64'(step + i), {16'h0, device_id},
-				    {16'h0, num_qubits}, {16'h0, num_info}}, bytes, words * i, mask);
+	for(i = 0; i < rounds; i = i + 1) begin
+	    header = {DEST_MAC, SRC_MAC, 32'h3434_0002, 64'(step + i), {16'h0, device_id},
+		      {16'h0, num_qubits}, {16'h0, num_info}};
+	    check_mff_frame(f + i, debug_tick ? with_tick(f + i, header) : header, bytes, words * i, mask);
+	end
     endtask
 
     // The setting has to be stable before kick, to calculate the payload length
@@ -117,6 +122,7 @@ module tb_mff_sender;
     end
 
     integer i, f, k, w, step;
+    logic [287:0] hdr;
 
     initial begin
 	repeat(5) @(posedge clk);
@@ -125,14 +131,14 @@ module tb_mff_sender;
 	check_eq("not busy after reset", busy, 0);
 
 	// storage access
-	for(i = 0; i < 4096; i = i + 1) begin
+	for(i = 0; i < MEM_WORDS; i = i + 1) begin
 	    mem_we <= 1; mem_addr <= i; mem_wdata <= expected_word(i);
 	    @(posedge clk);
 	end
 	mem_we <= 0;
-	for(i = 0; i < 4096; i = i + 37) begin
+	for(i = 0; i < MEM_WORDS; i = i + 4099) begin
 	    mem_addr <= i;
-	    repeat(3) @(posedge clk);
+	    repeat(11) @(posedge clk);
 	    #1 check_eq("storage readback", mem_rdata, expected_word(i));
 	end
 
@@ -200,10 +206,12 @@ module tb_mff_sender;
 	    step = step + 5;
 	end
 
-	// longer than the storage: 125 words x 34 = 4250 words
+	// longer than the storage: 125 words x 2100 = 262500 words
 	set_size(8000, 1);
-	run(34, step);
-	step = step + 34;
+	measure_wait <= 0;
+	run(2100, step);
+	measure_wait <= 100;
+	step = step + 2100;
 
 	// invalid sizes: 0, and more than 1000 bytes
 	run_invalid(0, 1);
@@ -227,6 +235,31 @@ module tb_mff_sender;
 	step = step + 4;
 	run(4, step);
 	step = step + 4;
+
+	// debug_tick: tick_counter in the upper 32 bits of the step ID. The step ID continues
+	debug_tick <= 1;
+	run(5, step);
+	set_size(64, 1);
+	run(5, step + 5);
+	debug_tick <= 0;
+	run(3, step + 10);
+	step = step + 13;
+
+	// changes of debug_tick during a kick are not applied until the next kick
+	for(k = 0; k < 2; k = k + 1) begin
+	    debug_tick <= k;
+	    f = sink.num_frames;
+	    round_num <= 4;
+	    pulse_kick;
+	    debug_tick <= 1 - k;
+	    wait_frames(f + 4);
+	    for(i = 0; i < 4; i = i + 1) begin
+		hdr = {DEST_MAC, SRC_MAC, 32'h3434_0002, 64'(step + i), {16'h0, device_id}, 32'd64, 32'd1};
+		check_mff_frame(f + i, k == 1 ? with_tick(f + i, hdr) : hdr, 8, i, mask);
+	    end
+	    step = step + 4;
+	end
+	debug_tick <= 0;
 
 	// more frames than the FIFO, generated faster than sent: no frames are lost
 	set_size(64, 1);
