@@ -378,6 +378,7 @@ architecture RTL of top_kr260_mff_eval_latency is
       qubit_id           : out std_logic_vector(15 downto 0);
       num_info           : out std_logic_vector(15 downto 0);
       round_unit         : out std_logic_vector(15 downto 0);
+      debug_tick         : out std_logic;
       target_dest_mac    : out std_logic_vector(47 downto 0)
       );
   end component ctrl_upl_parser;
@@ -943,6 +944,7 @@ begin
     qubit_id   => open,
     num_info   => open,
     round_unit => open,
+    debug_tick => open,
 
     target_dest_mac => target_dest_mac
     );

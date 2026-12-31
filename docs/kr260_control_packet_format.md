@@ -52,9 +52,9 @@ All offsets and sizes in this document are in bytes. `[a:b]` denotes the range f
 | 22 | 2 | qubit_id | Not used |
 | 24 | 2 | num_info | #. of Information bits in MFF (information bits per qubit) |
 | 26 | 2 | round_unit | Not used |
-| 28 | 4 | reserved | 0 |
+| 28 | 4 | flags | bit 0: `debug_tick`, see [Debug mode](#debug-mode). The other bits are reserved (0) |
 
-In the response, the command is `E10012` and [16:28] contains the configured values.
+In the response, the command is `E10012` and [16:32] contains the configured values. The reserved bits are 0.
 
 Example: `device_id=0, num_qubits=64, round_num=4, num_info=1`
 
@@ -67,7 +67,7 @@ Response: E1 00 12 00 00 00 00 00 00 00 00 00 00 00 00 00
 
 The payload length of transmitted frames is `num_info` x ceil(`num_qubits` / 8) bytes, as specified in MFF. It must be 1 to 1000 bytes. Otherwise, nothing is sent by a kick, although the responses are returned as usual.
 
-The parameters `num_qubits` and `num_info` changed during transmission are applied from the next kick.
+The parameters `num_qubits`, `num_info`, and `debug_tick` changed during transmission are applied from the next kick.
 
 ### Transmitted frames
 
@@ -75,11 +75,24 @@ The parameters `num_qubits` and `num_info` changed during transmission are appli
 |---:|---:|---|
 | 0 | 36 | MFF header |
 | 36 | N | Measurement data payload (N = `num_info` x ceil(`num_qubits` / 8)) |
-| 36 + N | 0-7 | Zeros up to a multiple of 8 bytes from the start of the payload |
-| 36 + 8W | 8 | Tick counter (250 MHz), where W = ceil(N / 8) |
-| 44 + 8W | | Zeros up to 64 bytes, if the frame is shorter |
+| 36 + N | | Zeros up to 64 bytes, if the frame is shorter |
 
-The tick counter is the value when the frame starts to be sent, plus 3 cycles, regardless of the payload length.
+The frame length is max(64, 36 + N) bytes, without FCS.
+
+### Debug mode
+
+If `debug_tick` is 1, the step ID (8 bytes from the offset 16) is replaced as follows, to check the time when each frame is sent. The frame length is not changed.
+
+| Offset | Size | Description |
+|---:|---:|---|
+| 16 | 4 | Lower 32 bits of the tick counter (250 MHz) when the frame starts to be sent, plus 1 cycle |
+| 20 | 4 | Lower 32 bits of the step ID |
+
+The tick counter is not reset by a kick, and it wraps around in about 17.2 seconds. Calculate intervals modulo 2^32.
+
+Use this mode only for debugging. The step ID is not valid as MFF, so do not connect a decoder.
+
+`debug_tick` is set by every `E10002`, so it is cleared by the next `E10002` without the flag. v0.2.0 and earlier ignore the flag, and always return 0 in [28:32] of the response.
 
 ## Set the destination MAC address (`E10003`)
 
@@ -100,7 +113,7 @@ Reads or writes the values sent in the data part of transmitted frames.
 |---:|---:|---|---|
 | 0 | 3 | command | `E1 00 01` |
 | 3 | 1 | reserved | 0 |
-| 4 | 4 | memory_addr | Word address (only the lower 12 bits are valid, 0-4095) |
+| 4 | 4 | memory_addr | Word address (only the lower 18 bits are valid, 0-262143) |
 | 8 | 4 | write_flag | 1: write, 0: read (only the least significant bit is valid) |
 | 12 | 4 | reserved | 0 |
 | 16 | 8 | data | Write data (0 for reads) |
@@ -111,7 +124,7 @@ In the response, the command is `E10011`, and the address and write_flag are ret
 - Write: [16:32] of the request is returned as is. This includes [24:32], although it is not stored in the memory.
 - Read: [16:24] is the read data. [24:32] is invalid.
 
-Each memory word is 64 bits, and the memory has 4096 words. Each kick starts from address 0. A frame uses W = ceil(N / 8) successive words, where N is the payload length in bytes, so the n-th frame (n = 0, 1, ...) is read from the address n x W. The payload is stored from the most significant byte of the first word. If N is not a multiple of 8, the rest of the last word is ignored, and the next frame starts from the next word.
+Each memory word is 64 bits, and the memory has 262144 words (2 MB). Each kick starts from address 0. A frame uses W = ceil(N / 8) successive words, where N is the payload length in bytes, so the n-th frame (n = 0, 1, ...) is read from the address n x W. The payload is stored from the most significant byte of the first word. If N is not a multiple of 8, the rest of the last word is ignored, and the next frame starts from the next word.
 
 If `num_qubits` is not a multiple of 8, the padding bits in the last byte of each bit vector must be written as 0, as specified in MFF. The sender does not clear them.
 
@@ -127,7 +140,7 @@ Examples with `num_info` = 1:
 
 For example, with `num_qubits` = 100 and `num_info` = 3, N is 39 bytes and W is 5. The frames use the addresses 0-4, 5-9, 10-14, and so on.
 
-If `round_num` x W exceeds 4096, the address wraps around to 0, and the same data are sent again.
+If `round_num` x W exceeds 262144, the address wraps around to 0, and the same data are sent again.
 
 The memory is read when each frame is sent. Do not write the memory during transmission, because the data of the frames not sent yet are changed.
 
@@ -207,6 +220,8 @@ expr.set_kick()
 ```
 
 If `num_info` is 2 or more, pack each information bit separately, and concatenate them: `bytes(pack_bitvector(info0) + pack_bitvector(info1))`.
+
+`write_memory`, `read_memory`, and `write_frames` send the same request again, up to 3 times, if there is no response in 3 seconds. The other commands are not retried, because a repeated `E10004` could start the transmission twice.
 
 ## Latency evaluation design
 

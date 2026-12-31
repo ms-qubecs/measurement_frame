@@ -13,22 +13,29 @@ module tb_mff_sender_etherout;
     logic [15:0] wait_const = 0;
     logic [63:0] mask = 64'hFFFF_FFFF_FFFF_FFFF;
 
-    wire [11:0] storage_rd_addr;
+    localparam MEM_ADDR_WIDTH = 18;
+    localparam MEM_WORDS = 1 << MEM_ADDR_WIDTH;
+    localparam MIN_INTERVAL = 13; // the read latency of the storage + 3
+
+    wire storage_rd_en, storage_rd_valid;
+    wire [MEM_ADDR_WIDTH-1:0] storage_rd_addr;
     wire [127:0] storage_rd_data;
     logic mem_we = 0;
-    logic [11:0] mem_addr = 0;
+    logic [MEM_ADDR_WIDTH-1:0] mem_addr = 0;
     logic [63:0] mem_wdata = 0;
 
     wire [127:0] ether_out_data;
     wire ether_out_req, ether_out_en, ether_out_ack;
     logic [7:0] ack_delay = 0;
+    logic debug_tick = 0; // of the frames pushed
 
     mff_sender_etherout dut
       (
        .clk(clk), .reset(reset),
        .ether_frame_we(ether_frame_we), .ether_frame_din(ether_frame_din),
        .ether_frame_full(ether_frame_full),
-       .storage_rd_addr(storage_rd_addr), .storage_rd_data(storage_rd_data), .payload_mask(mask),
+       .storage_rd_en(storage_rd_en), .storage_rd_addr(storage_rd_addr),
+       .storage_rd_valid(storage_rd_valid), .storage_rd_data(storage_rd_data), .payload_mask(mask),
        .ether_out_data(ether_out_data), .ether_out_req(ether_out_req),
        .ether_out_en(ether_out_en), .ether_out_ack(ether_out_ack),
        .tick_counter(tick_counter), .wait_const(wait_const)
@@ -36,8 +43,8 @@ module tb_mff_sender_etherout;
 
     mff_sender_storage storage
       (
-       .clk(clk), .wea(mem_we), .addra(mem_addr), .dina(mem_wdata), .douta(),
-       .addrb(storage_rd_addr), .doutb(storage_rd_data)
+       .clk(clk), .reset(reset), .wea(mem_we), .addra(mem_addr), .dina(mem_wdata), .douta(),
+       .enb(storage_rd_en), .addrb(storage_rd_addr), .validb(storage_rd_valid), .doutb(storage_rd_data)
        );
 
     ether_sink#(.MAX_FRAMES(512)) sink
@@ -48,7 +55,7 @@ module tb_mff_sender_etherout;
        );
 
     function automatic [63:0] expected_word(input integer addr);
-	expected_word = {~addr[15:0], 16'hA55A, addr[15:0], 16'hC33C} ^ {4{addr[15:0]}};
+	expected_word = {~addr[15:0], 16'hA55A, addr[15:0], 16'hC33C} ^ {4{addr[15:0]}} ^ {2{addr[31:16], 16'h0}};
     endfunction
 
 `include "frame_check.svh"
@@ -60,7 +67,7 @@ module tb_mff_sender_etherout;
 
     task push(input integer idx, input integer bytes, input integer addr);
 	ether_frame_we <= 1;
-	ether_frame_din <= {make_header(idx), 32'(bytes), 16'((bytes + 7) / 8), 16'(addr)};
+	ether_frame_din <= {make_header(idx), debug_tick, 15'(bytes), 16'((bytes + 7) / 8), 32'(addr)};
 	@(posedge clk);
 	ether_frame_we <= 0;
 	ether_frame_din <= {352{1'b1}};
@@ -82,7 +89,7 @@ module tb_mff_sender_etherout;
     initial begin
 	repeat(5) @(posedge clk);
 	reset <= 0;
-	for(i = 0; i < 4096; i = i + 1) begin
+	for(i = 0; i < MEM_WORDS; i = i + 1) begin
 	    mem_we <= 1; mem_addr <= i; mem_wdata <= expected_word(i);
 	    @(posedge clk);
 	end
@@ -96,7 +103,7 @@ module tb_mff_sender_etherout;
 	// with various ack latencies
 	f = 0;
 	for(bytes = 1; bytes <= 1000; bytes = (bytes == 48) ? 985 : bytes + 1) begin
-	    addr = (bytes * 37) % 4096;
+	    addr = (bytes * 9973) % MEM_WORDS;
 	    ack_delay <= bytes % 7;
 	    push(f, bytes, addr);
 	    push(f + 1, bytes, addr + 1);
@@ -106,13 +113,38 @@ module tb_mff_sender_etherout;
 	    f = f + 2;
 	end
 
+	// debug_tick replaces the upper 32 bits of the step ID, and it is applied to each frame
+	for(bytes = 1; bytes <= 1000; bytes = bytes + 111) begin
+	    ack_delay <= bytes % 7;
+	    for(i = 0; i < 4; i = i + 1) begin
+		debug_tick = i % 2;
+		push(f + i, bytes, 5 * i);
+	    end
+	    debug_tick = 0;
+	    wait_frames(f + 4);
+	    for(i = 0; i < 4; i = i + 1)
+		check_mff_frame(f + i, i % 2 == 1 ? with_tick(f + i, make_header(f + i)) : make_header(f + i),
+				bytes, 5 * i, mask);
+	    f = f + 4;
+	end
+
 	// wrap around of the address, at each position of the frame
-	for(addr = 4096 - 12; addr < 4096; addr = addr + 1) begin
+	for(addr = MEM_WORDS - 12; addr < MEM_WORDS; addr = addr + 1) begin
 	    push(addr, 90, addr);
 	    wait_frames(f + 1);
 	    check_mff_frame(f, make_header(addr), 90, addr, mask);
 	    f = f + 1;
 	end
+
+	// long frames with various ack latencies: the buffer is full before ack
+	for(i = 0; i < 80; i = i + 3) begin
+	    ack_delay <= i;
+	    push(i, 1000 - i, 70000 + i);
+	    wait_frames(f + 1);
+	    check_mff_frame(f, make_header(i), 1000 - i, 70000 + i, mask);
+	    f = f + 1;
+	end
+	ack_delay <= 0;
 
 	// mask
 	mask <= 64'hFFFF_0000_FF00_F00F;
@@ -122,8 +154,8 @@ module tb_mff_sender_etherout;
 	mask <= 64'hFFFF_FFFF_FFFF_FFFF;
 
 	// burst of various lengths: queued frames are sent in order, with the interval of
-	// wait_const + 1, at least 7 cycles to read the storage
-	for(w = 0; w <= 20; w = w + 5) begin
+	// wait_const + 1, at least MIN_INTERVAL cycles to read the storage
+	for(w = 0; w <= 25; w = w + 5) begin
 	    f = sink.num_frames;
 	    wait_const <= w;
 	    ack_delay <= w / 5;
@@ -132,7 +164,7 @@ module tb_mff_sender_etherout;
 	    wait_frames(f + 10);
 	    for(i = 0; i < 10; i = i + 1) begin
 		check_mff_frame(f + i, make_header(1000*w + i), 1 + 13*i, 3 + 100*i, mask);
-		if(i > 0) check_eq("interval", sink.req_cycle[f+i] - sink.end_cycle[f+i-1], w + 1 < 7 ? 7 : w + 1);
+		if(i > 0) check_eq("interval", sink.req_cycle[f+i] - sink.end_cycle[f+i-1], w + 1 < MIN_INTERVAL ? MIN_INTERVAL : w + 1);
 	    end
 	end
 

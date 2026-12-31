@@ -23,7 +23,7 @@ class MockExprCtrl(ExprCtrl):
         super().__init__("mock")
         self.mock = MockKR260()
 
-    def send_recv(self, message):
+    def send_recv(self, message, num_retries=0):
         response, _ = self.mock.handle(message)
         return response
 

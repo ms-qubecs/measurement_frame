@@ -33,7 +33,7 @@
     endtask
 
     initial begin
-	repeat(200000) @(posedge clk);
+	repeat(5000000) @(posedge clk);
 	$display("TB_FAIL timeout");
 	$fatal(1);
     end

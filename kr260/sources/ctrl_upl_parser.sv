@@ -6,7 +6,8 @@
 `endif
 
 module ctrl_upl_parser#(
-   parameter integer DESIGN_ID = 1 // 1: top_kr260, 2: top_kr260_mff_eval_latency
+   parameter integer DESIGN_ID = 1, // 1: top_kr260, 2: top_kr260_mff_eval_latency
+   parameter integer MEMORY_READ_LATENCY = 2 // from memory_addr to memory_din
    )
   (
    input wire clk,
@@ -38,13 +39,14 @@ module ctrl_upl_parser#(
    output reg [15:0] qubit_id,
    output reg [15:0] num_info,
    output reg [15:0] round_unit,
+   output reg debug_tick,
 
    output reg [47:0] target_dest_mac
    );
 
     // returned by E10007
     localparam [7:0] VERSION_MAJOR = 8'd0;
-    localparam [7:0] VERSION_MINOR = 8'd2;
+    localparam [7:0] VERSION_MINOR = 8'd3;
     localparam [7:0] VERSION_PATCH = 8'd0;
     localparam [31:0] BUILD_ID = 32'h`BUILD_ID_HEX;
 
@@ -61,6 +63,7 @@ module ctrl_upl_parser#(
     logic [15:0] fpga_port;
     logic [15:0] host_port;
     logic [31:0] packet_len;
+    logic [7:0] memory_wait;
 
     enum logic[7:0] {CTRL_NONE,
 		     CTRL_SENDER_RESET,
@@ -117,6 +120,7 @@ module ctrl_upl_parser#(
 	    qubit_id <= 0;
 	    num_info <= 0;
 	    round_unit <= 0;
+	    debug_tick <= 0;
 
 	    target_dest_mac <= 0;
 
@@ -196,6 +200,7 @@ module ctrl_upl_parser#(
 		end
 		RECV_DATA1: begin
 		    memory_dout <= UPLIn_Data;
+		    memory_wait <= MEMORY_READ_LATENCY;
 		    if(ctrl_mode == CTRL_MEM_WRITE) begin
 			memory_we <= 1;
 		    end else begin
@@ -208,6 +213,7 @@ module ctrl_upl_parser#(
 			qubit_id <= UPLIn_Data[79:64];
 			num_info <= UPLIn_Data[63:48];
 			round_unit <= UPLIn_Data[47:32];
+			debug_tick <= UPLIn_Data[0]; // the other bits are reserved
 		    end
 		    if(ctrl_mode == CTRL_SET_MAC) begin
 			target_dest_mac <= UPLIn_Data[127:80];
@@ -215,7 +221,11 @@ module ctrl_upl_parser#(
 		    state <= RECV_DATA2;
 		end
 		RECV_DATA2: begin
-		    if(UPLIn_Enable == 0) begin
+		    // wait for the data to be returned by CTRL_MEM_READ
+		    if(memory_wait != 0) begin
+			memory_wait <= memory_wait - 1;
+		    end
+		    if(UPLIn_Enable == 0 && (ctrl_mode != CTRL_MEM_READ || memory_wait <= 2)) begin
 			state <= WAIT_ACK;
 		    end
 		    memory_we <= 0;
@@ -292,7 +302,7 @@ module ctrl_upl_parser#(
 			UPLOut_Data[79:64] <= qubit_id;
 			UPLOut_Data[63:48] <= num_info;
 			UPLOut_Data[47:32] <= round_unit;
-			UPLOut_Data[31:0] <= 0;
+			UPLOut_Data[31:0] <= {31'd0, debug_tick};
 		    end else if(ctrl_mode == CTRL_SET_MAC) begin
 			UPLOut_Data[127:80] <= target_dest_mac;
 			UPLOut_Data[79:0] <= 0;

@@ -16,7 +16,7 @@ def main()
                       "./sources/mff_sender.sv",
                       "./sources/mff_sender_etherout.sv",
                       "./sources/dummy_sender_frame_fifo.sv",
-                      "./sources/dummy_sender_storage.sv",
+                      "./sources/mff_sender_uram.sv",
                       "./sources/mff_sender_storage.sv",
                       "./sources/mff_sender_wrapper.sv",
                       "./sources/resetgen.v",

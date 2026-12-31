@@ -784,6 +784,7 @@ entity ctrl_upl_parser is
       qubit_id           : out std_logic_vector(15 downto 0);
       num_info           : out std_logic_vector(15 downto 0);
       round_unit         : out std_logic_vector(15 downto 0);
+      debug_tick         : out std_logic;
       target_dest_mac    : out std_logic_vector(47 downto 0)
       );
 end entity ctrl_upl_parser;

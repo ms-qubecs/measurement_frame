@@ -5,17 +5,25 @@ import sys
 
 from expr_ctrl import ExprCtrl
 
-MEMORY_WORDS = 4096  # 64 bits each
+MEMORY_WORDS = 262144  # 64 bits each
 MAX_PAYLOAD_BYTES = 1000
 
 
+def make_word(value):
+    lower = value & 0xFFFF
+    return (lower ^ (value >> 16) << 12).to_bytes(2, "big") + lower.to_bytes(2, "big") * 3
+
+
 def make_payload(first_word, num_qubits, num_info):
-    """Words are the address + 1 repeated in 16 bits: 0001000100010001, 0002000200020002, ..."""
+    """Words are the address + 1 repeated in 16 bits: 0001000100010001, 0002000200020002, ...
+
+    The bits over 16 are added to the most significant 4 bits, to distinguish all the words.
+    """
     vector_bytes = (num_qubits + 7) // 8
     size = vector_bytes * num_info
     num_words = (size + 7) // 8
     payload = bytearray(b"".join(
-        (first_word + i + 1).to_bytes(2, "big") * 4 for i in range(num_words))[:size])
+        make_word(first_word + i + 1) for i in range(num_words))[:size])
     # padding bits of each vector must be 0
     mask = 0xFF & (0xFF << (vector_bytes * 8 - num_qubits))
     for i in range(num_info):
@@ -30,6 +38,8 @@ def main():
     parser.add_argument('--num', type=int, default=8, help='number of frames (default: 8)')
     parser.add_argument('--num-qubits', type=int, default=64, help='#. of qubits (default: 64)')
     parser.add_argument('--num-info', type=int, default=1, help='#. of information bits (default: 1)')
+    parser.add_argument('--debug-tick', action='store_true',
+                        help='put the tick counter (250 MHz) in the upper 32 bits of the step ID')
     args = parser.parse_args()
 
     if min(args.num, args.num_qubits, args.num_info) < 1 or max(args.num_qubits, args.num_info) > 0xFFFF:
@@ -47,7 +57,8 @@ def main():
     expr.set_reset()
     expr.set_mac_address(args.macaddr)
     expr.set_config_data(device_id=0, num_qubits=args.num_qubits, round_num=args.num,
-                         qubit_id=0, num_info=args.num_info, round_unit=0)
+                         qubit_id=0, num_info=args.num_info, round_unit=0,
+                         debug_tick=args.debug_tick)
 
     payloads = [make_payload(i * words_per_frame, args.num_qubits, args.num_info) for i in range(args.num)]
     expr.write_frames(payloads)

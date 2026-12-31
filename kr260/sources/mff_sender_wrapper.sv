@@ -1,6 +1,9 @@
 `default_nettype none
 
-module mff_sender_wrapper
+module mff_sender_wrapper#(
+   parameter integer MEM_ADDR_WIDTH = 18, // 2^18 words x 64bit = 64 UltraRAM blocks
+   parameter integer MEM_NUM_PIPE = 6     // the read latency of the storage is MEM_NUM_PIPE + 4
+   )
   (
    input wire clk,
    input wire reset,
@@ -42,9 +45,10 @@ module mff_sender_wrapper
     wire [15:0] ctrl_upl_qubit_id;
     wire [15:0] ctrl_upl_num_info;
     wire [15:0] ctrl_upl_round_unit;
+    wire ctrl_upl_debug_tick;
     wire [47:0] ctrl_upl_target_dest_mac;
 
-    ctrl_upl_parser#(.DESIGN_ID(1)) ctrl_upl_parser_i (
+    ctrl_upl_parser#(.DESIGN_ID(1), .MEMORY_READ_LATENCY(MEM_NUM_PIPE + 4)) ctrl_upl_parser_i (
 				       .clk  (clk),
 				       .reset(reset),
 
@@ -74,13 +78,14 @@ module mff_sender_wrapper
 				       .qubit_id    (ctrl_upl_qubit_id),
 				       .num_info    (ctrl_upl_num_info),
 				       .round_unit  (ctrl_upl_round_unit),
+				       .debug_tick  (ctrl_upl_debug_tick),
 
 				       .target_dest_mac(ctrl_upl_target_dest_mac)
 				       );
 
     wire [63:0] mff_sender_mask = 64'hFFFFFFFF_FFFFFFFF;
 
-    mff_sender mff_sender_i(
+    mff_sender#(.MEM_ADDR_WIDTH(MEM_ADDR_WIDTH), .MEM_NUM_PIPE(MEM_NUM_PIPE)) mff_sender_i(
 			    .clk(clk),
 			    .reset(reset),
 			    
@@ -89,7 +94,7 @@ module mff_sender_wrapper
 			    .mff_sender_reset(ctrl_upl_mff_sender_reset),
 			    
 			    .mff_sender_mem_we   (ctrl_upl_memory_we),
-			    .mff_sender_mem_addr (ctrl_upl_memory_addr[11:0]),
+			    .mff_sender_mem_addr (ctrl_upl_memory_addr[MEM_ADDR_WIDTH-1:0]),
 			    .mff_sender_mem_wdata(ctrl_upl_memory_dout[127:64]),
 			    .mff_sender_mem_rdata(ctrl_upl_memory_din[127:64]),
 
@@ -98,6 +103,7 @@ module mff_sender_wrapper
 			    .mff_sender_num_qubits(ctrl_upl_num_qubits),
 			    .mff_sender_num_info(ctrl_upl_num_info),
 			    .mff_sender_round_num(ctrl_upl_round_num),
+			    .mff_sender_debug_tick(ctrl_upl_debug_tick),
 
 			    .mff_sender_kick(ctrl_upl_mff_sender_kick),
 			    .mff_sender_busy(ctrl_upl_mff_sender_busy),
